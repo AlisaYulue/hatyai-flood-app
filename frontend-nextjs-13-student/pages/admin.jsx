@@ -34,6 +34,7 @@ import { GuideIcon, GUIDE_ICON_OPTIONS, GUIDE_ICON_LABELS } from '../lib/guide-i
 import WaterGauge from '../component/WaterGauge';
 import AdminContactTab from '../component/AdminContactTab';
 import AdminHelpTab from '../component/AdminHelpTab';
+import LocationEditor from '../component/LocationEditor';
 
 const EyeIcon = (props) => (
     <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 text-gray-400" {...props}>
@@ -201,9 +202,9 @@ export default function AdminPage() {
         }
     };
 
-    const loadReports = useCallback(async () => {
+    const loadReports = useCallback(async (silent) => {
         if (!adminKey) return;
-        setLoadingReports(true);
+        if (!silent) setLoadingReports(true);
         try {
             const [p, a, r] = await Promise.all([
                 fetch('/api/admin/reports?status=pending', { headers: authHeaders() }).then((res) => res.json()),
@@ -239,9 +240,9 @@ export default function AdminPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [adminKey]);
 
-    const loadContact = useCallback(async () => {
+    const loadContact = useCallback(async (silent) => {
         if (!adminKey) return;
-        setLoadingContact(true);
+        if (!silent) setLoadingContact(true);
         try {
             const res = await fetch('/api/admin/contact?status=all', { headers: authHeaders() });
             const data = await res.json();
@@ -280,9 +281,9 @@ export default function AdminPage() {
     const loadHelp = useCallback(async () => {
         if (!adminKey) return;
         try {
-            const res = await fetch('/api/help-requests', { headers: authHeaders() });
+            const res = await fetch('/api/admin/help-requests', { headers: authHeaders() });
             if (!res.ok) return;
-            const data = await res.json();
+            const data = (await res.json()).requests;
             if (!Array.isArray(data)) return;
             setHelpRequests(data);
 
@@ -308,6 +309,13 @@ export default function AdminPage() {
         loadEvac();
         loadParking();
     }, [adminKey, loadReports, loadAlerts, loadGuide, loadContact, loadEvac, loadParking]);
+
+    // ดึงรายงานและข้อความใหม่ทุก 20 วินาที
+    useEffect(() => {
+        if (!adminKey) return;
+        const t = setInterval(() => { loadReports(true); loadContact(true); }, 20000);
+        return () => clearInterval(t);
+    }, [adminKey, loadReports, loadContact]);
 
     // ดึงคำขอทุก 20 วินาที
     useEffect(() => {
@@ -362,7 +370,7 @@ export default function AdminPage() {
             const res = await fetch('/api/admin/alerts', { method: 'PATCH', headers: authHeaders(), body: JSON.stringify({ id: alert.id, is_active: !alert.is_active }) });
             if (res.status === 401) return handleUnauthorized();
             await loadAlerts();
-            showToast(alert.is_active ? 'ปิดประกาศแล้ว' : 'เปิดใช้ประกาศอีกครั้งแล้ว', 'muted');
+            showToast(alert.is_active ? 'ถอนประกาศแล้ว' : 'เผยแพร่ประกาศอีกครั้งแล้ว', 'muted');
         } catch (e) {
             showToast('ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง', 'error');
         }
@@ -500,7 +508,7 @@ export default function AdminPage() {
 
     // สรุปคำขอความช่วยเหลือ: ที่ยังเปิดอยู่ / รอรับเรื่อง / กำลังดำเนินการ / เข้ามาวันนี้
     const helpStats = useMemo(() => {
-        const open = helpRequests.filter((r) => r.status !== 'resolved');
+        const open = helpRequests.filter((r) => !['resolved', 'rejected'].includes(r.status));
         const waiting = open.filter((r) => !r.status || r.status === 'pending');
         const startOfDay = new Date();
         startOfDay.setHours(0, 0, 0, 0);
@@ -510,6 +518,7 @@ export default function AdminPage() {
             pending: waiting.length,
             inProgress: open.length - waiting.length,
             newToday: newToday.length,
+            rejected: helpRequests.filter((r) => r.status === 'rejected').length,
         };
     }, [helpRequests]);
 
@@ -598,16 +607,16 @@ export default function AdminPage() {
                         </div>
                     </div>
                     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mt-6">
-                        <StatCard icon={Clock} label="รอตรวจสอบ" value={pending.length} accent="#FF6B4A" />
-                        <StatCard icon={Check} label="ยืนยันแล้ว" value={approved.length} accent="#2FBF83" />
-                        <StatCard icon={X} label="ปฏิเสธ" value={rejected.length} accent="#F3F8F7" muted />
+                        <StatCard icon={Clock} label="รายงานรอตรวจสอบ" value={pending.length} accent="#FF6B4A" />
+                        <StatCard icon={Check} label="รายงานยืนยันแล้ว" value={approved.length} accent="#2FBF83" />
+                        <StatCard icon={X} label="รายงานที่ปฏิเสธ" value={rejected.length} accent="#F3F8F7" muted />
                         <StatCard icon={Megaphone} label="ประกาศที่ Active" value={activeAlertCount} accent="#1C6E8C" live={activeAlertCount > 0} />
                         <StatCard icon={Mail} label="ข้อความรอตอบ" value={pendingContactCount} accent="#FF6B4A" live={pendingContactCount > 0} />
                         <StatCard icon={LifeBuoy} label="ขอความช่วยเหลือรอ" value={helpStats.pending} accent="#FF6B4A" live={helpStats.pending > 0} />
                     </div>
 
                     {/* แถบแจ้งเตือนคำขอความช่วยเหลือ */}
-                    {helpStats.open > 0 && (
+                    {helpRequests.length > 0 && (
                         <button
                             type="button"
                             onClick={() => setActiveTab('help')}
@@ -620,7 +629,7 @@ export default function AdminPage() {
                             <LifeBuoy size={18} className="shrink-0 text-[#FF6B4A]" />
                             <span className="flex-1 text-sm text-[#F3F8F7]">
                                 <b className="text-[#FF6B4A]">รอรับเรื่อง {helpStats.pending} คำขอ</b>
-                                <span className="text-[#F3F8F7]/60"> · กำลังดำเนินการ {helpStats.inProgress} · เข้ามาวันนี้ {helpStats.newToday}</span>
+                                <span className="text-[#F3F8F7]/60"> · กำลังดำเนินการ {helpStats.inProgress} · เข้ามาวันนี้ {helpStats.newToday} · ปฏิเสธ/ยกเลิก {helpStats.rejected}</span>
                             </span>
                             <span className="shrink-0 text-xs text-[#F3F8F7]/70">ดูคำขอ →</span>
                         </button>
@@ -713,7 +722,7 @@ export default function AdminPage() {
                                                 </div>
                                             </div>
                                             <div className="flex items-center gap-2 shrink-0">
-                                                <Button size="sm" variant="flat" startContent={<Power size={13} />} onClick={() => toggleAlertActive(a)} className="bg-[#08222C]/5 text-[#08222C]/70">{a.is_active ? 'ปิดประกาศ' : 'เปิดใช้อีกครั้ง'}</Button>
+                                                <Button size="sm" variant="flat" startContent={<Power size={13} />} onClick={() => toggleAlertActive(a)} className="bg-[#08222C]/5 text-[#08222C]/70">{a.is_active ? 'ถอนประกาศ' : 'เผยแพร่อีกครั้ง'}</Button>
                                                 <Button size="sm" variant="flat" isIconOnly onClick={() => deleteAlert(a.id)} className="bg-red-50 text-red-500" aria-label="ลบประกาศ"><Trash2 size={14} /></Button>
                                             </div>
                                         </CardBody>
@@ -798,7 +807,10 @@ export default function AdminPage() {
 
                     <Tab key="evac" title={<div className="flex items-center gap-2"><Tent size={16} />ศูนย์อพยพ</div>}>
                         <div className="py-6">
-                            <p className="text-sm text-[#08222C]/50 mb-5">อัปเดตจำนวนผู้เข้าพักในแต่ละศูนย์อพยพ เพื่อให้ประชาชนทราบสถานะว่าว่าง/เต็มแบบเรียลไทม์บนแผนที่</p>
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
+                                <p className="text-sm text-[#08222C]/50">อัปเดตจำนวนผู้เข้าพักในแต่ละศูนย์อพยพ เพื่อให้ประชาชนทราบสถานะว่าว่าง/เต็มแบบเรียลไทม์บนแผนที่</p>
+                                <LocationEditor authHeaders={authHeaders} onSaved={loadEvac} onUnauthorized={handleUnauthorized} showToast={showToast} />
+                            </div>
                             <div className="grid md:grid-cols-2 gap-4">
                                 {loadingEvac && <SkeletonList rows={3} />}
                                 {!loadingEvac && evacCenters.length === 0 && <EmptyState text="ยังไม่มีข้อมูลศูนย์อพยพในระบบ" />}
@@ -813,8 +825,9 @@ export default function AdminPage() {
                                     return (
                                         <Card key={c.id} className="rounded-xl border border-[#08222C]/10 shadow-none">
                                             <CardBody className="gap-4 p-5">
-                                                <div>
+                                                <div className="flex items-start justify-between gap-3">
                                                     <h3 className="font-semibold text-[#08222C] text-[15px]">{c.name}</h3>
+                                                    <LocationEditor center={c} authHeaders={authHeaders} onSaved={loadEvac} onUnauthorized={handleUnauthorized} showToast={showToast} />
                                                 </div>
                                                 <div className="flex flex-col gap-3">
                                                     <div className="flex gap-3">
@@ -840,7 +853,10 @@ export default function AdminPage() {
 
                     <Tab key="parking" title={<div className="flex items-center gap-2"><Car size={16} />จุดฝากรถ</div>}>
                         <div className="py-6">
-                            <p className="text-sm text-[#08222C]/50 mb-5">อัปเดตจำนวนรถที่ฝากในแต่ละจุด เพื่อให้ประชาชนทราบสถานะว่าว่าง/เต็มแบบเรียลไทม์บนแผนที่</p>
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
+                                <p className="text-sm text-[#08222C]/50">อัปเดตจำนวนรถที่ฝากในแต่ละจุด เพื่อให้ประชาชนทราบสถานะว่าว่าง/เต็มแบบเรียลไทม์บนแผนที่</p>
+                                <LocationEditor type="parking" authHeaders={authHeaders} onSaved={loadParking} onUnauthorized={handleUnauthorized} showToast={showToast} />
+                            </div>
                             <div className="grid md:grid-cols-2 gap-4">
                                 {loadingParking && <SkeletonList rows={3} />}
                                 {!loadingParking && parkingSpots.length === 0 && <EmptyState text="ยังไม่มีข้อมูลจุดฝากรถในระบบ" />}
@@ -855,8 +871,9 @@ export default function AdminPage() {
                                     return (
                                         <Card key={p.id} className="rounded-xl border border-[#08222C]/10 shadow-none">
                                             <CardBody className="gap-4 p-5">
-                                                <div>
+                                                <div className="flex items-start justify-between gap-3">
                                                     <h3 className="font-semibold text-[#08222C] text-[15px]">{p.name}</h3>
+                                                    <LocationEditor type="parking" center={p} authHeaders={authHeaders} onSaved={loadParking} onUnauthorized={handleUnauthorized} showToast={showToast} />
                                                 </div>
                                                 <div className="flex flex-col gap-3">
                                                     <div className="flex gap-3">

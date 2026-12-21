@@ -1,28 +1,36 @@
-// ใช้ใน admin.js:  <AdminHelpTab authHeaders={authHeaders} onUnauthorized={handleUnauthorized} showToast={showToast} />
+// component/AdminHelpTab.jsx
 import { useCallback, useEffect, useState } from 'react';
 import { HELP_TYPES, URGENCY, STATUS_LABEL } from './help-meta';
 
 const TABS = ['pending', 'open', 'in_progress', 'resolved', 'rejected'];
 
-export default function AdminHelpTab({ authHeaders, onUnauthorized, showToast }) {
+export default function AdminHelpTab({ authHeaders, onUnauthorized, showToast, onChanged }) {
     const [tab, setTab] = useState('pending');
     const [items, setItems] = useState([]);
     const [loading, setLoading] = useState(true);
 
-    const load = useCallback(async () => {
-        setLoading(true);
+    const load = useCallback(async (silent) => {
+        if (!silent) setLoading(true);
         try {
             const res = await fetch(`/api/admin/help-requests?status=${tab}`, { headers: authHeaders() });
             if (res.status === 401) return onUnauthorized();
+            if (!res.ok) return;
             const d = await res.json();
             setItems(d.requests || []);
+        } catch (e) {
+            console.error(e);
         } finally {
             setLoading(false);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [tab]);
 
-    useEffect(() => { load(); }, [load]);
+    // โหลดตอนเปลี่ยนแท็บ และดึงคำขอใหม่ทุก 20 วินาที
+    useEffect(() => {
+        load();
+        const t = setInterval(() => load(true), 20000);
+        return () => clearInterval(t);
+    }, [load]);
 
     const setStatus = async (id, status) => {
         const res = await fetch('/api/admin/help-requests', {
@@ -31,7 +39,8 @@ export default function AdminHelpTab({ authHeaders, onUnauthorized, showToast })
         if (res.status === 401) return onUnauthorized();
         if (!res.ok) return showToast('ทำรายการไม่สำเร็จ', 'error');
         showToast(`เปลี่ยนสถานะเป็น "${STATUS_LABEL[status]}" แล้ว`);
-        load();
+        load(true);
+        onChanged?.(); // อัปเดตตัวเลขด้านบน
     };
 
     const btn = 'text-xs px-3 py-1.5 rounded-lg border border-[#08222C]/15 text-[#08222C]/70 hover:bg-[#08222C]/5';

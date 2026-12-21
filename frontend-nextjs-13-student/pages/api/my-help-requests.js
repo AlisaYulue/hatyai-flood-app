@@ -29,6 +29,9 @@ async function ensureUpdatedAt() {
 // หน้า my-requests ใช้ข้อความนี้แยกว่า "ผู้แจ้งยกเลิกเอง" ต่างจาก "แอดมินปฏิเสธ" ต้องเขียนให้ตรงกัน
 const CANCEL_NOTE = 'ผู้แจ้งยกเลิกเอง';
 
+const TYPES = ['rescue', 'medical', 'food_water', 'evacuate', 'other'];
+const URGENCY_KEYS = ['critical', 'urgent', 'normal'];
+
 export default async function handler(req, res) {
     try {
         await ensureUpdatedAt();
@@ -68,7 +71,37 @@ export default async function handler(req, res) {
             return res.status(200).json({ ok: true });
         }
 
-        res.setHeader('Allow', ['GET', 'PATCH']);
+        if (req.method === 'PUT') {
+            const b = req.body || {};
+            const email = String(b.user_email || '').trim();
+            const location = String(b.location_name || '').trim();
+            const phone = String(b.phone || '').replace(/[^\d+]/g, '');
+            const people = parseInt(b.people_count, 10);
+
+            if (!b.id || !email) return res.status(400).json({ error: 'ข้อมูลไม่ถูกต้อง' });
+            if (!TYPES.includes(b.help_type)) return res.status(400).json({ error: 'กรุณาเลือกประเภทความช่วยเหลือ' });
+            if (!URGENCY_KEYS.includes(b.urgency)) return res.status(400).json({ error: 'กรุณาเลือกความเร่งด่วน' });
+            if (!(people >= 1 && people <= 200)) return res.status(400).json({ error: 'จำนวนคนต้องอยู่ระหว่าง 1–200' });
+            if (!location) return res.status(400).json({ error: 'กรุณาระบุที่อยู่หรือจุดสังเกต' });
+            if (phone && phone.length < 9) return res.status(400).json({ error: 'เบอร์โทรไม่ถูกต้อง' });
+
+            // แก้ได้เฉพาะตอนยังรอตรวจสอบ (เช็กในคำสั่ง UPDATE เลย กันแอดมินรับเรื่องระหว่างที่กำลังพิมพ์)
+            const [r] = await db.query(
+                `UPDATE help_requests
+                    SET help_type = ?, urgency = ?, people_count = ?, has_vulnerable = ?,
+                        location_name = ?, details = ?, phone = COALESCE(?, phone)
+                  WHERE id = ? AND user_email = ? AND status = 'pending'`,
+                [b.help_type, b.urgency, people, b.has_vulnerable ? 1 : 0,
+                location.slice(0, 255), String(b.details || '').slice(0, 2000), phone || null,
+                b.id, email]
+            );
+            if (!r.affectedRows) {
+                return res.status(409).json({ error: 'แก้ไขไม่ได้แล้ว ผู้ดูแลรับเรื่องหรือปิดคำขอนี้ไปแล้ว' });
+            }
+            return res.status(200).json({ ok: true });
+        }
+
+        res.setHeader('Allow', ['GET', 'PATCH', 'PUT']);
         return res.status(405).json({ error: 'Method not allowed' });
     } catch (e) {
         console.error('[my-help-requests]', e);

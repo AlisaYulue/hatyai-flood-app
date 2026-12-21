@@ -13,7 +13,10 @@ import { depthColor } from './depthColor';
 import MapSidePanel from './MapSidePanel';
 import { useMapExtras } from './useMapExtras';
 
-const HAT_YAI_CENTER = [7.0049, 100.4736];
+// มุมมองเริ่มต้นโซนหาดใหญ่ (ปรับตัวเลขได้: zoom มาก = ซูมใกล้)
+const DESKTOP_CENTER = [7.045, 100.51]; // เยื้องขวา เผื่อพื้นที่ที่แผงรายการบัง
+const MOBILE_CENTER = [7.01, 100.47];
+const DEFAULT_ZOOM = 12;
 
 function pinIcon(color, uid, pulse) {
     return L.divIcon({
@@ -97,18 +100,6 @@ function parkingIcon(uid, isActive) {
     });
 }
 
-function FitOnData({ points }) {
-    const map = useMap();
-    useEffect(() => {
-        if (!points.length) return;
-        const validPoints = points.filter((p) => p.latitude && p.longitude);
-        if (!validPoints.length) return;
-        const bounds = L.latLngBounds(validPoints.map((p) => [p.latitude, p.longitude]));
-        map.fitBounds(bounds, { padding: [60, 60], maxZoom: 15 });
-    }, [points, map]);
-    return null;
-}
-
 function FlyToSelected({ selectedKey, items }) {
     const map = useMap();
     useEffect(() => {
@@ -151,7 +142,6 @@ export default function FloodMap({ isSimulating }) {
 
     const { floodPoints = [], evacuationCenters = [], parkingSpots = [] } = data;
 
-    // memo ไว้ เพื่อให้ FitOnData ไม่ fitBounds ซ้ำทุกครั้งที่ state อื่นเปลี่ยน
     const validParkingSpots = useMemo(
         () => parkingSpots.filter((p) => p.latitude && p.longitude && Number(p.latitude) !== 0),
         [parkingSpots]
@@ -160,22 +150,21 @@ export default function FloodMap({ isSimulating }) {
         () => evacuationCenters.filter((c) => c.latitude && c.longitude && Number(c.latitude) !== 0),
         [evacuationCenters]
     );
-    const fitPoints = useMemo(
-        () => [...floodPoints, ...validEvacCenters, ...validParkingSpots],
-        [floodPoints, validEvacCenters, validParkingSpots]
-    );
 
     return (
         <>
-            <MapContainer center={HAT_YAI_CENTER} zoom={13} zoomControl={false} style={{ height: '100%', width: '100%' }}>
+            <MapContainer
+                center={window.innerWidth >= 768 ? DESKTOP_CENTER : MOBILE_CENTER}
+                zoom={DEFAULT_ZOOM}
+                zoomControl={false}
+                style={{ height: '100%', width: '100%' }}
+            >
                 <TileLayer
                     url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
                     attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                    
                 />
 
-                <FitOnData points={fitPoints} />
-                <FlyToSelected selectedKey={selectedKey} items={extras.visible} />  
+                <FlyToSelected selectedKey={selectedKey} items={extras.visible} />
 
                 {/* ชั้นข้อมูล GISTDA สีน้ำเงิน (วางก่อน เพื่อให้สีแดงของโหมดจำลองซ้อนอยู่ด้านบน) */}
                 <GistdaOverlays enabled={gistdaOn} onStatus={handleGistdaStatus} />

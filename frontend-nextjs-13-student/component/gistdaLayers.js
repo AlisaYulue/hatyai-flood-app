@@ -23,6 +23,16 @@ export const GISTDA_LAYERS = [
         hexCells: true,
         style: { fillColor: '#38BDF8', fillOpacity: 0.4, stroke: false },
     },
+
+    {
+        id: 'flood-3days',
+        label: 'น้ำท่วม 3 วันล่าสุด',
+        hint: 'พื้นที่น้ำท่วมจากดาวเทียมในรอบ 3 วัน',
+        color: '#0284C7',
+        hexCells: true,
+        style: { fillColor: '#0284C7', fillOpacity: 0.45, stroke: false },
+    },
+
     {
         id: 'flood-freq',
         label: 'พื้นที่น้ำท่วมซ้ำซาก',

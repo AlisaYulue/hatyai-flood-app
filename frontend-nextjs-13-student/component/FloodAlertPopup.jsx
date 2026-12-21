@@ -1,54 +1,49 @@
 // component/FloodAlertPopup.jsx
 import { useEffect, useState, useCallback } from 'react';
-import {
-    AlertTriangle,
-    Siren,
-    X,
-    ChevronLeft,
-    ChevronRight,
-    MapPin,
-    Check
-} from 'lucide-react';
+import { AlertTriangle, Siren, X, ChevronLeft, ChevronRight, MapPin, Check } from 'lucide-react';
 
 const RISK_CONFIG = {
     Critical: {
         icon: Siren,
         badgeText: 'วิกฤต',
-        badgeBg: 'bg-rose-500/15 border-rose-500/40 text-rose-400',
-        cardBg: 'linear-gradient(180deg, #18222a 0%, #08222C 100%)',
-        accentColor: '#FF6B4A',
-        iconBg: 'bg-rose-500/20 text-rose-400 border-rose-500/30',
+        header: 'bg-red-50 border-red-600',
+        accent: 'text-red-700',
     },
     Warning: {
         icon: AlertTriangle,
         badgeText: 'เฝ้าระวัง',
-        badgeBg: 'bg-amber-500/15 border-amber-500/40 text-amber-400',
-        cardBg: 'linear-gradient(180deg, #18262a 0%, #08222C 100%)',
-        accentColor: '#E0B84C',
-        iconBg: 'bg-amber-500/20 text-amber-400 border-amber-500/30',
+        header: 'bg-amber-50 border-amber-500',
+        accent: 'text-amber-800',
     },
 };
 
-// ฟังก์ชันจัดสีตามระดับความเสี่ยงแต่ละวัน
+const DEFAULT_ACTIONS = [
+    'เตรียมถุงยังชีพ น้ำดื่ม และเอกสารสำคัญ',
+    'ย้ายของมีค่าและเครื่องใช้ไฟฟ้าขึ้นที่สูง',
+    'หาที่ฝากรถยนต์และมอเตอร์ไซค์ไว้ล่วงหน้า',
+];
+
+// สีตามระดับความเสี่ยงแต่ละวัน
 function getLevelStyle(level) {
     switch (level) {
         case 'เสี่ยงต่ำ':
-            return { text: 'text-amber-300', bg: 'bg-amber-500/10 border-amber-500/25' };
+            return 'bg-green-50 border-green-600 text-green-800';
         case 'เสี่ยงปานกลาง':
-            return { text: 'text-orange-400', bg: 'bg-orange-500/10 border-orange-500/25' };
+            return 'bg-amber-50 border-amber-500 text-amber-800';
         case 'เสี่ยงสูง':
-            return { text: 'text-rose-400', bg: 'bg-rose-500/10 border-rose-500/25' };
+            return 'bg-red-50 border-red-600 text-red-700';
         case 'วิกฤต':
-            return { text: 'text-red-500', bg: 'bg-red-500/20 border-red-500/40' };
+            return 'bg-red-700 border-red-900 text-white';
         default:
-            return { text: 'text-amber-300', bg: 'bg-amber-500/10 border-amber-500/25' };
+            return 'bg-slate-100 border-slate-300 text-slate-600';
     }
 }
 
 const DISMISS_DATE_KEY = 'floodAlertDismissedDate';
 
+// ใช้วันที่ตามเวลาเครื่องผู้ใช้ (toISOString เป็น UTC ทำให้ในไทยเปลี่ยนวันตอน 07:00)
 function todayKey() {
-    return new Date().toISOString().slice(0, 10);
+    return new Date().toLocaleDateString('en-CA');
 }
 
 export function shouldAutoShowToday() {
@@ -87,6 +82,7 @@ export default function FloodAlertPopup({ alerts = [], open, onOpenChange }) {
     }, [dontShowToday, onOpenChange]);
 
     const handleClose = useCallback(() => {
+        if (closing) return;
         setClosing(true);
         setTimeout(() => {
             setClosing(false);
@@ -96,7 +92,7 @@ export default function FloodAlertPopup({ alerts = [], open, onOpenChange }) {
                 closeNow();
             }
         }, 200);
-    }, [index, alerts.length, closeNow]);
+    }, [closing, index, alerts.length, closeNow]);
 
     if (!open || !current) return null;
 
@@ -112,180 +108,133 @@ export default function FloodAlertPopup({ alerts = [], open, onOpenChange }) {
         })
         : null;
 
-    const todayLevel = current.risk_today || 'เสี่ยงต่ำ';
-    const tomorrowLevel = current.risk_tomorrow || 'เสี่ยงสูง';
-    const dayAfterLevel = current.risk_day_after || 'เสี่ยงสูง';
+    const days = [
+        ['วันนี้', current.risk_today],
+        ['พรุ่งนี้', current.risk_tomorrow],
+        ['มะรืน', current.risk_day_after],
+    ];
 
-    const sToday = getLevelStyle(todayLevel);
-    const sTomorrow = getLevelStyle(tomorrowLevel);
-    const sDayAfter = getLevelStyle(dayAfterLevel);
+    const navButton = 'w-9 h-9 rounded-full flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-30';
 
     return (
         <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pointer-events-none font-['Noto_Sans_Thai'] bg-black/65 backdrop-blur-[2px]"
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pointer-events-none font-['Noto_Sans_Thai'] bg-slate-900/40"
             aria-live="polite"
         >
             <div
                 role="alertdialog"
                 aria-label="ประกาศแจ้งเตือนความเสี่ยงน้ำท่วม"
-                className={`pointer-events-auto relative w-full max-w-[390px] sm:max-w-md bg-[#09222c] border border-teal-800/60 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] ${closing ? 'flood-alert-out' : 'flood-alert-in'
-                    }`}
-                style={{
-                    background: cfg.cardBg,
-                    boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.75)',
-                }}
+                className={`pointer-events-auto relative w-full max-w-md bg-white text-slate-900 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] ${closing ? 'flood-alert-out' : 'flood-alert-in'}`}
             >
-                {/* Glow ด้านบน */}
-                <div
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-20 blur-3xl pointer-events-none rounded-full"
-                    style={{ background: `${cfg.accentColor}25` }}
-                />
-
-                {/* ปุ่มปิด X */}
                 <button
                     onClick={handleClose}
                     aria-label="ปิดประกาศ"
-                    className="absolute top-3.5 right-3.5 p-1.5 rounded-full text-[#F3F8F7]/60 hover:text-[#F3F8F7] hover:bg-white/10 transition-colors z-20"
+                    className="absolute top-3 right-3 p-2 rounded-full text-slate-500 hover:text-slate-900 hover:bg-black/5 z-20"
                 >
                     <X size={20} />
                 </button>
 
-                <div className="overflow-y-auto px-5 pt-7 pb-4 sm:px-6 space-y-4 scrollbar-thin scrollbar-thumb-teal-900/60">
+                <div className="overflow-y-auto">
                     {/* Header */}
-                    <div className="flex flex-col items-center text-center">
-                        <div
-                            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center border mb-3 shadow-lg ${cfg.iconBg}`}
-                        >
-                            <Icon className="w-8 h-8 sm:w-9 sm:h-9" />
+                    <div className={`flex gap-3 items-start border-t-[6px] py-5 pl-5 pr-12 ${cfg.header}`}>
+                        <Icon className={`w-9 h-9 shrink-0 ${cfg.accent}`} />
+                        <div>
+                            <p className={`text-sm font-bold ${cfg.accent}`}>ระดับ{cfg.badgeText}</p>
+                            <h2 className="text-2xl font-bold leading-snug">
+                                {current.title || 'เสี่ยงน้ำท่วมภายใน 3 วัน'}
+                            </h2>
+                            <p className="mt-1 flex items-center gap-1 text-sm text-slate-700">
+                                <MapPin className="w-4 h-4 shrink-0" />
+                                {current.location || 'ต.หาดใหญ่ อ.หาดใหญ่'}
+                            </p>
+                            {alertDate && <p className="text-sm text-slate-600">คาดการณ์ {alertDate}</p>}
+                        </div>
+                    </div>
+
+                    <div className="p-5 space-y-5">
+                        {/* ความเสี่ยง 3 วัน */}
+                        <div className="grid grid-cols-3 gap-2">
+                            {days.map(([name, level]) => (
+                                <div
+                                    key={name}
+                                    className={`text-center py-2.5 px-1 rounded-lg border-b-4 ${getLevelStyle(level)}`}
+                                >
+                                    <span className="block text-xs opacity-80">{name}</span>
+                                    <strong className="text-sm sm:text-base">{level || 'ไม่มีข้อมูล'}</strong>
+                                </div>
+                            ))}
                         </div>
 
-                        <h2 className="text-xl sm:text-2xl font-bold text-[#F3F8F7] tracking-tight">
-                            {current.title || 'เสี่ยงน้ำท่วมภายใน 3 วัน'}
-                        </h2>
-
-                        <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 text-xs text-[#F3F8F7]/75">
-                            <MapPin className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-                            <span>พื้นที่: <strong className="text-teal-200 font-medium">{current.location || 'ต.หาดใหญ่ อ.หาดใหญ่'}</strong></span>
-                            {alertDate && (
-                                <span className="text-[#F3F8F7]/50">(คาดการณ์ {alertDate})</span>
+                        {/* สิ่งที่ควรทำตอนนี้ */}
+                        <div>
+                            <h3 className="text-base font-bold mb-1">ควรทำตอนนี้</h3>
+                            {current.message ? (
+                                <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                                    {current.message}
+                                </p>
+                            ) : (
+                                <ol className="divide-y divide-slate-200">
+                                    {DEFAULT_ACTIONS.map((action, i) => (
+                                        <li key={action} className="flex gap-3 py-2.5 text-sm">
+                                            <span className="w-6 h-6 shrink-0 rounded-full bg-teal-50 text-teal-800 font-bold text-xs flex items-center justify-center">
+                                                {i + 1}
+                                            </span>
+                                            {action}
+                                        </li>
+                                    ))}
+                                </ol>
                             )}
                         </div>
-                    </div>
 
-                    {/* การ์ดความเสี่ยง 3 วัน */}
-                    <div className="grid grid-cols-3 gap-2">
-                        <div className={`flex flex-col items-center justify-center py-2.5 px-1.5 rounded-xl border ${sToday.bg}`}>
-                            <span className="text-[11px] text-[#F3F8F7]/70">วันนี้</span>
-                            <span className={`text-xs sm:text-sm font-semibold mt-0.5 ${sToday.text}`}>
-                                {todayLevel}
-                            </span>
-                        </div>
-
-                        <div className={`flex flex-col items-center justify-center py-2.5 px-1.5 rounded-xl border ${sTomorrow.bg}`}>
-                            <span className="text-[11px] text-[#F3F8F7]/70">พรุ่งนี้</span>
-                            <span className={`text-xs sm:text-sm font-semibold mt-0.5 ${sTomorrow.text}`}>
-                                {tomorrowLevel}
-                            </span>
-                        </div>
-
-                        <div className={`flex flex-col items-center justify-center py-2.5 px-1.5 rounded-xl border ${sDayAfter.bg}`}>
-                            <span className="text-[11px] text-[#F3F8F7]/70">มะรืน</span>
-                            <span className={`text-xs sm:text-sm font-semibold mt-0.5 ${sDayAfter.text}`}>
-                                {dayAfterLevel}
-                            </span>
-                        </div>
-                    </div>
-
-                    {/* สิ่งที่ควรทำตอนนี้ */}
-                    <div className="bg-[#0b2b37]/80 border border-teal-800/40 rounded-xl p-3.5 sm:p-4 text-left">
-                        <p className="text-xs sm:text-sm font-semibold text-teal-300 mb-2">
-                            ควรทำตอนนี้
-                        </p>
-                        {current.message ? (
-                            <p className="text-xs sm:text-[13px] text-[#F3F8F7]/85 leading-relaxed whitespace-pre-line">
-                                {current.message}
-                            </p>
-                        ) : (
-                            <ul className="space-y-1.5 text-xs sm:text-[13px] text-[#F3F8F7]/80">
-                                <li className="flex items-start gap-2">
-                                    <span className="text-teal-400 leading-none mt-1">•</span>
-                                    <span>เตรียมถุงยังชีพ น้ำดื่ม และเอกสารสำคัญ</span>
-                                </li>
-                                <li className="flex items-start gap-2">
-                                    <span className="text-teal-400 leading-none mt-1">•</span>
-                                    <span>ย้ายของมีค่าและเครื่องใช้ไฟฟ้าขึ้นที่สูง</span>
-                                </li>
-                                <li className="flex items-start gap-2">
-                                    <span className="text-teal-400 leading-none mt-1">•</span>
-                                    <span>หาที่ฝากรถยนต์และมอเตอร์ไซค์ไว้ล่วงหน้า</span>
-                                </li>
-                            </ul>
-                        )}
-                    </div>
-
-                    <div className="text-[11px] text-[#F3F8F7]/50 text-center leading-relaxed">
-                        เป็นการประเมินความเสี่ยงจากข้อมูลล่าสุด ไม่ใช่คำยืนยันว่าน้ำจะท่วม
-                        <div className="text-teal-400/60 mt-0.5">
+                        <p className="text-xs text-slate-500 text-center leading-relaxed">
+                            เป็นการประเมินความเสี่ยงจากข้อมูลล่าสุด ไม่ใช่คำยืนยันว่าน้ำจะท่วม
+                            <br />
                             แหล่งข้อมูล: เทศบาลนครหาดใหญ่
-                        </div>
-                    </div>
+                        </p>
 
-                    {/* สลับใบประกาศ */}
-                    {alerts.length > 1 && (
-                        <div className="flex items-center justify-between pt-1 border-t border-white/5">
-                            <div className="flex items-center gap-1.5">
-                                {alerts.map((_, i) => (
-                                    <span
-                                        key={i}
-                                        className="h-1.5 rounded-full transition-all duration-200"
-                                        style={{
-                                            width: i === index ? 16 : 6,
-                                            background: i === index ? cfg.accentColor : 'rgba(243,248,247,0.2)',
-                                        }}
-                                    />
-                                ))}
-                            </div>
-                            <div className="flex items-center gap-1">
+                        {/* สลับใบประกาศ */}
+                        {alerts.length > 1 && (
+                            <div className="flex items-center justify-center gap-3 border-t border-slate-200 pt-3">
                                 <button
                                     onClick={() => setIndex((i) => Math.max(0, i - 1))}
                                     disabled={index === 0}
-                                    className="w-7 h-7 rounded-full flex items-center justify-center text-[#F3F8F7]/50 hover:text-[#F3F8F7] disabled:opacity-20"
+                                    className={navButton}
                                     aria-label="ประกาศก่อนหน้า"
                                 >
-                                    <ChevronLeft size={16} />
+                                    <ChevronLeft size={20} />
                                 </button>
-                                <span className="text-[11px] text-[#F3F8F7]/50 font-mono">
-                                    {index + 1}/{alerts.length}
+                                <span className="text-sm text-slate-600">
+                                    ประกาศ {index + 1} จาก {alerts.length}
                                 </span>
                                 <button
                                     onClick={() => setIndex((i) => Math.min(alerts.length - 1, i + 1))}
                                     disabled={index === alerts.length - 1}
-                                    className="w-7 h-7 rounded-full flex items-center justify-center text-[#F3F8F7]/50 hover:text-[#F3F8F7] disabled:opacity-20"
+                                    className={navButton}
                                     aria-label="ประกาศถัดไป"
                                 >
-                                    <ChevronRight size={16} />
+                                    <ChevronRight size={20} />
                                 </button>
                             </div>
-                        </div>
-                    )}
+                        )}
+                    </div>
                 </div>
 
-                {/* Footer ปุ่มรับทราบ */}
-                <div className="p-4 sm:p-5 bg-[#06181f]/90 border-t border-teal-900/50 flex flex-col gap-3">
+                {/* Footer */}
+                <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col gap-3">
                     <button
                         onClick={handleClose}
-                        className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white font-medium text-sm sm:text-base transition-all shadow-md shadow-black/40 flex items-center justify-center gap-2"
+                        className="w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold flex items-center justify-center gap-2"
                     >
                         <Check size={18} />
                         <span>{index < alerts.length - 1 ? 'รับทราบ (ดูใบถัดไป)' : 'รับทราบ'}</span>
                     </button>
 
-                    <label className="flex items-center justify-center gap-2 text-xs text-[#F3F8F7]/65 cursor-pointer select-none hover:text-[#F3F8F7]/90 transition-colors">
+                    <label className="flex items-center justify-center gap-2 text-sm text-slate-600 cursor-pointer select-none">
                         <input
                             type="checkbox"
                             checked={dontShowToday}
                             onChange={(e) => setDontShowToday(e.target.checked)}
-                            className="w-3.5 h-3.5 rounded border-teal-800 bg-[#0b2b37] text-teal-600 focus:ring-0 cursor-pointer"
+                            className="w-4 h-4 accent-teal-700 cursor-pointer"
                         />
                         <span>ไม่ต้องแจ้งเตือนอีกในวันนี้</span>
                     </label>
@@ -300,20 +249,11 @@ export default function FloodAlertPopup({ alerts = [], open, onOpenChange }) {
                     animation: flood-alert-out 0.2s ease-in forwards;
                 }
                 @keyframes flood-alert-in {
-                    from {
-                        opacity: 0;
-                        transform: translateY(12px) scale(0.96);
-                    }
-                    to {
-                        opacity: 1;
-                        transform: translateY(0) scale(1);
-                    }
+                    from { opacity: 0; transform: translateY(12px) scale(0.96); }
+                    to { opacity: 1; transform: translateY(0) scale(1); }
                 }
                 @keyframes flood-alert-out {
-                    to {
-                        opacity: 0;
-                        transform: translateY(-8px) scale(0.96);
-                    }
+                    to { opacity: 0; transform: translateY(-8px) scale(0.96); }
                 }
                 @media (prefers-reduced-motion: reduce) {
                     .flood-alert-in,

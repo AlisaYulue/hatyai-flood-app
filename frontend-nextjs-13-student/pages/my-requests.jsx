@@ -107,8 +107,82 @@ function Timeline({ r }) {
     );
 }
 
-function RequestCard({ r, index, confirming, busy, onAskCancel, onConfirmCancel, onKeep }) {
+/* ฟอร์มแก้ไขคำขอ (ใช้ได้เฉพาะตอนรอตรวจสอบ) */
+function EditForm({ r, onSave, onClose }) {
+    const [form, setForm] = useState({
+        help_type: r.help_type,
+        urgency: r.urgency,
+        people_count: r.people_count,
+        has_vulnerable: !!r.has_vulnerable,
+        location_name: r.location_name || '',
+        details: r.details || '',
+        phone: '',
+    });
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState('');
+    const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+    const field = 'w-full rounded-xl border border-white/15 bg-[#08222C] px-3 py-2.5 text-sm text-[#F3F8F7] outline-none focus:border-[#7CCBE6]';
+    const label = 'flex flex-col gap-1 text-xs text-[#F3F8F7]/60';
+
+    const submit = async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        setError('');
+        try {
+            await onSave(form);
+            onClose();
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <form onSubmit={submit} className="rise-sm mt-4 flex flex-col gap-3 border-t border-white/10 pt-4">
+            <label className={label}>ประเภทความช่วยเหลือ
+                <select className={field} value={form.help_type} onChange={set('help_type')}>
+                    {Object.entries(HELP_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+                <label className={label}>ความเร่งด่วน
+                    <select className={field} value={form.urgency} onChange={set('urgency')}>
+                        {Object.entries(URGENCY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                    </select>
+                </label>
+                <label className={label}>จำนวนคน
+                    <input className={field} type="number" min={1} max={200} required value={form.people_count} onChange={set('people_count')} />
+                </label>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-[#F3F8F7]/75">
+                <input type="checkbox" className="h-4 w-4" checked={form.has_vulnerable} onChange={set('has_vulnerable')} />
+                มีผู้สูงอายุ/เด็ก/ผู้ป่วย
+            </label>
+            <label className={label}>ที่อยู่หรือจุดสังเกต
+                <input className={field} maxLength={255} required value={form.location_name} onChange={set('location_name')} />
+            </label>
+            <label className={label}>รายละเอียดเพิ่มเติม
+                <textarea className={field} rows={3} maxLength={2000} value={form.details} onChange={set('details')} />
+            </label>
+            <label className={label}>เบอร์โทรใหม่ (เว้นว่างถ้าใช้เบอร์เดิม)
+                <input className={field} type="tel" value={form.phone} onChange={set('phone')} />
+            </label>
+            {error && <p role="alert" className="text-sm text-[#FF6B4A]">{error}</p>}
+            <div className="flex gap-2">
+                <button type="button" onClick={onClose} className="h-11 flex-1 rounded-xl border border-white/15 text-sm text-[#F3F8F7]/85">ยกเลิกการแก้ไข</button>
+                <button type="submit" disabled={saving} className="h-11 flex-1 rounded-xl bg-[#2FBF83] text-sm font-medium text-[#08222C] disabled:opacity-60">
+                    {saving ? 'กำลังบันทึก...' : 'บันทึกการแก้ไข'}
+                </button>
+            </div>
+        </form>
+    );
+}
+
+function RequestCard({ r, index, confirming, busy, onAskCancel, onConfirmCancel, onKeep, onSave }) {
     const [open, setOpen] = useState(false);
+    const [editing, setEditing] = useState(false);
+    const canEdit = r.status === 'pending';
     const u = URGENCY[r.urgency] || { label: r.urgency, color: '#FF6B4A' };
     const isRejected = r.status === 'rejected';
     const selfCancelled = isRejected && r.admin_note === CANCEL_NOTE;
@@ -196,6 +270,18 @@ function RequestCard({ r, index, confirming, busy, onAskCancel, onConfirmCancel,
                     </div>
                 </div>
             )}
+
+            {canEdit && (editing ? (
+                <EditForm r={r} onSave={onSave} onClose={() => setEditing(false)} />
+            ) : (
+                <button
+                    type="button"
+                    onClick={() => setEditing(true)}
+                    className="mt-3 h-11 w-full rounded-xl border border-white/15 text-sm text-[#F3F8F7]/85 active:bg-white/10"
+                >
+                    แก้ไขรายละเอียด
+                </button>
+            ))}
 
             {canCancel && (
                 <div className="mt-4 border-t border-white/10 pt-3">
@@ -291,6 +377,22 @@ export default function MyRequestsPage() {
             setError(e.message);
         } finally {
             setBusyId(null);
+        }
+    };
+
+    const saveRequest = async (id, form) => {
+        const res = await fetch('/api/my-help-requests', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...form, id, user_email: email }),
+        });
+        const data = await res.json().catch(() => ({}));
+        // โหลดใหม่ทั้งกรณีสำเร็จและไม่สำเร็จ เพื่อให้สถานะบนหน้าตรงกับล่าสุด
+        await load(email, true);
+        if (!res.ok) {
+            const message = data.error || 'บันทึกไม่สำเร็จ';
+            if (res.status === 409) setError(message);
+            throw new Error(message);
         }
     };
 
@@ -397,6 +499,7 @@ export default function MyRequestsPage() {
                         onAskCancel={() => setConfirmId(r.id)}
                         onConfirmCancel={() => cancelRequest(r.id)}
                         onKeep={() => setConfirmId(null)}
+                        onSave={(form) => saveRequest(r.id, form)}
                     />
                 ))}
             </main>

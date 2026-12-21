@@ -25,10 +25,10 @@ const LAYERS = {
 };
 
 const PAGE_SIZE = 1000; // เพดานของ API
-const MAX_PAGES = 8; // กันตอบกลับใหญ่เกินไป (สูงสุด ~8,000 รูปทรงต่อชั้น)
+const MAX_PAGES = 30; // 
 
 // ปัดพิกัดเหลือ 5 ตำแหน่ง (~1 ม.) ลดขนาดไฟล์
-const round5 = (n) => Math.round(n * 1e5) / 1e5;
+const round5 = (n) => Math.round(n * 1e4) / 1e4;
 const roundCoords = (c) => (typeof c[0] === 'number' ? [round5(c[0]), round5(c[1])] : c.map(roundCoords));
 
 // เก็บเฉพาะค่าตัวเลข/ข้อความสั้น ๆ สูงสุด 8 ฟิลด์
