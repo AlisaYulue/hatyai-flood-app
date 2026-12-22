@@ -86,7 +86,7 @@ const Card = memo(function Card({ item, selected, onSelect }) {
                     {isShelter ? 'ศูนย์พักพิง' : 'จุดฝากรถ'}
                 </span>
 
-                {isShelter && isFull && (
+                {isFull && (
                     <span className="text-[11px] font-medium text-rose-400 bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
                         <AlertTriangle size={10} /> เต็มแล้ว
                     </span>
@@ -124,6 +124,24 @@ const Card = memo(function Card({ item, selected, onSelect }) {
                     >
                         <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${Math.min(ratio, 1) * 100}%` }} />
                     </div>
+                </div>
+            )}
+
+            {/* จุดฝากรถ: แสดงเป็นตัวเลข ไม่มีแถบ ถ้าไม่ทราบความจุจะบอกว่าไม่ทราบ */}
+            {!isShelter && (
+                <div className="mt-2 flex items-center justify-between gap-2 bg-black/20 border border-white/5 rounded-lg px-2.5 py-2 text-xs">
+                    <span className="inline-flex items-center gap-1 text-[#F3F8F7]/60">
+                        <Car size={12} /> รถที่ฝากอยู่
+                    </span>
+                    {capacity > 0 ? (
+                        <span className={`font-semibold tabular-nums ${tone.text}`}>
+                            {occupancy} <span className="font-normal text-[#F3F8F7]/50">/ {capacity} คัน</span>
+                        </span>
+                    ) : (
+                        <span className="text-[#F3F8F7]/55">
+                            {occupancy > 0 ? `ฝากอยู่ ${occupancy} คัน · ` : ''}ไม่ทราบความจุ
+                        </span>
+                    )}
                 </div>
             )}
 

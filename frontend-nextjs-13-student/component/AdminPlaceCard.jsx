@@ -6,9 +6,9 @@ import { Minus, Plus, Save, Check } from 'lucide-react';
 
 const toInt = (v) => Math.max(0, parseInt(v, 10) || 0);
 
-function getStatus(occ, cap) {
+function getStatus(occ, cap, unit) {
     const pct = cap > 0 ? Math.round((occ / cap) * 100) : 0;
-    if (cap <= 0) return { pct, label: 'ยังไม่ตั้งความจุ', chip: 'bg-slate-100 text-slate-600', bar: 'bg-slate-300' };
+    if (cap <= 0) return { pct, label: unit === 'คัน' ? 'ไม่ทราบความจุ' : 'ยังไม่ตั้งความจุ', chip: 'bg-slate-100 text-slate-600', bar: 'bg-slate-300' };
     if (occ >= cap) return { pct, label: 'เต็มแล้ว', chip: 'bg-red-100 text-red-700', bar: 'bg-red-500' };
     if (pct >= 50) return { pct, label: 'ใกล้เต็ม', chip: 'bg-amber-100 text-amber-800', bar: 'bg-amber-500' };
     return { pct, label: 'ว่าง', chip: 'bg-green-100 text-green-800', bar: 'bg-green-500' };
@@ -26,7 +26,8 @@ export default function AdminPlaceCard({ place, unit = 'คน', saving, onSave,
     const occN = toInt(occ);
     const capN = toInt(cap);
     const dirty = occN !== dbOcc || capN !== dbCap;
-    const s = getStatus(occN, capN);
+    const s = getStatus(occN, capN, unit);
+    const isParking = unit === 'คัน';
     const over = capN > 0 && occN > capN;
 
     const submit = () => dirty && !saving && onSave({ current_occupancy: occN, capacity: capN });
@@ -46,11 +47,11 @@ export default function AdminPlaceCard({ place, unit = 'คน', saving, onSave,
             <div>
                 <div className="mb-1.5 flex items-baseline justify-between">
                     <span className="text-xs text-[#08222C]/55">{unit === 'คัน' ? 'รถที่ฝากอยู่' : 'ผู้เข้าพักตอนนี้'}</span>
-                    <span className="text-sm text-[#08222C]/70"><b className="text-xl text-[#08222C]">{occN}</b> / {capN} {unit}</span>
+                    <span className="text-sm text-[#08222C]/70"><b className="text-xl text-[#08222C]">{occN}</b>{capN > 0 ? ` / ${capN} ${unit}` : ` ${unit}`}</span>
                 </div>
-                <div className="h-2.5 overflow-hidden rounded-full bg-[#08222C]/8" style={{ background: 'rgba(8,34,44,0.08)' }}>
+                {capN > 0 && <div className="h-2.5 overflow-hidden rounded-full bg-[#08222C]/8" style={{ background: 'rgba(8,34,44,0.08)' }}>
                     <div className={`h-full rounded-full transition-all ${s.bar}`} style={{ width: `${Math.min(s.pct, 100)}%` }} />
-                </div>
+                </div>}
             </div>
 
             <div className="flex flex-col gap-2">
@@ -66,7 +67,7 @@ export default function AdminPlaceCard({ place, unit = 'คน', saving, onSave,
                 <div className="flex flex-wrap items-center gap-2">
                     <button type="button" className={quickBtn} onClick={() => setOcc(String(Math.max(0, occN - 10)))}>−10</button>
                     <button type="button" className={quickBtn} onClick={() => setOcc(String(occN + 10))}>+10</button>
-                    <button type="button" className={quickBtn} onClick={() => setOcc(String(capN))}>เต็ม</button>
+                    {capN > 0 && <button type="button" className={quickBtn} onClick={() => setOcc(String(capN))}>เต็ม</button>}
                     <button type="button" className={quickBtn} onClick={() => setOcc('0')}>ล้างเป็น 0</button>
                 </div>
                 {over && <p className="text-xs text-red-600">จำนวนเกินความจุสูงสุดที่ตั้งไว้</p>}
@@ -82,6 +83,14 @@ export default function AdminPlaceCard({ place, unit = 'คน', saving, onSave,
                     />
                     {unit}
                 </label>
+                {isParking && (
+                    <button
+                        type="button" onClick={() => setCap('0')} aria-pressed={capN === 0}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-medium ${capN === 0 ? 'border-[#08222C] bg-[#08222C] text-white' : 'border-[#08222C]/15 text-[#08222C]/65 hover:bg-[#08222C]/5'}`}
+                    >
+                        {capN === 0 ? '✓ ไม่ทราบความจุ' : 'ไม่ทราบความจุ'}
+                    </button>
+                )}
             </div>
 
             <Button

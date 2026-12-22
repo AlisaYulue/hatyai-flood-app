@@ -25,8 +25,8 @@ export default async function handler(req, res) {
         if (req.method === 'POST') {
             const name = String(req.body?.name || '').trim();
             const cap = Number(capacity);
-            if (!name || !GROUPS.includes(group_id) || !(Number.isInteger(cap) && cap > 0)) {
-                return res.status(400).json({ error: 'กรุณาระบุชื่อ กลุ่ม และความจุ' });
+            if (!name || !GROUPS.includes(group_id) || !(Number.isInteger(cap) && cap >= 0)) {
+                return res.status(400).json({ error: 'กรุณาระบุชื่อและกลุ่ม (ความจุเว้นว่างได้ ถ้าไม่ทราบ)' });
             }
             if (!inThailand(lat, lng)) return res.status(400).json({ error: 'พิกัดไม่ถูกต้อง' });
 

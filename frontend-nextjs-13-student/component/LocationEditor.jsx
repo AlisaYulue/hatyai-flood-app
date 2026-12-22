@@ -101,7 +101,7 @@ export default function LocationEditor({ type = 'evac', center, authHeaders, onS
                         {isNew && (
                             <div className="grid sm:grid-cols-[2fr_1fr] gap-3">
                                 <Input classNames={FIELD} aria-label={`ชื่อ${placeLabel}`} placeholder={`ชื่อ${placeLabel}`} variant="bordered" value={name} onValueChange={setName} />
-                                <Input classNames={FIELD} aria-label="ความจุ" placeholder={`ความจุ (${unit})`} type="number" min={1} variant="bordered" value={capacity} onValueChange={setCapacity} />
+                                <Input classNames={FIELD} aria-label="ความจุ" placeholder={isParking ? 'ความจุ (ไม่ทราบก็เว้นว่าง)' : `ความจุ (${unit})`} type="number" min={1} variant="bordered" value={capacity} onValueChange={setCapacity} />
                             </div>
                         )}
                         {isNew && isParking && (
@@ -143,9 +143,9 @@ export default function LocationEditor({ type = 'evac', center, authHeaders, onS
                                 {confirmDelete ? 'กดอีกครั้งเพื่อยืนยันลบ' : `ลบ${placeLabel}`}
                             </Button>
                         ) : <span />}
-                        <Button className="bg-[#2FBF83] text-[#08222C] font-medium" isLoading={saving} isDisabled={!coords || (isNew && (!name.trim() || !(Number(capacity) > 0)))}
+                        <Button className="bg-[#2FBF83] text-[#08222C] font-medium" isLoading={saving} isDisabled={!coords || (isNew && (!name.trim() || (!isParking && !(Number(capacity) > 0))))}
                             onPress={() => (isNew
-                                ? send('POST', { group_id: groupId, name: name.trim(), capacity: Number(capacity), latitude: coords.lat, longitude: coords.lng }, 'เพิ่มหมุดแล้ว')
+                                ? send('POST', { group_id: groupId, name: name.trim(), capacity: Number(capacity) || 0, latitude: coords.lat, longitude: coords.lng }, 'เพิ่มหมุดแล้ว')
                                 : send('PATCH', { id: center.id, latitude: coords.lat, longitude: coords.lng }, 'บันทึกพิกัดแล้ว'))}>
                             {isNew ? 'เพิ่มหมุด' : 'บันทึกพิกัด'}
                         </Button>
