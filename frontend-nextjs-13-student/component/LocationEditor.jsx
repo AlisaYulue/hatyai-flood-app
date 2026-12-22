@@ -137,10 +137,10 @@ export default function LocationEditor({ type = 'evac', center, authHeaders, onS
                         )}
                     </ModalBody>
                     <ModalFooter className="justify-between">
-                        {hasPin(center) ? (
+                        {!isNew ? (
                             <Button variant="flat" className="bg-red-50 text-red-600" startContent={<Trash2 size={14} />} isDisabled={saving}
-                                onPress={() => (confirmDelete ? send('DELETE', { id: center.id }, 'ลบหมุดแล้ว') : setConfirmDelete(true))}>
-                                {confirmDelete ? 'กดอีกครั้งเพื่อยืนยันลบ' : 'ลบหมุด'}
+                                onPress={() => (confirmDelete ? send('DELETE', { id: center.id }, `ลบ${placeLabel}แล้ว`) : setConfirmDelete(true))}>
+                                {confirmDelete ? 'กดอีกครั้งเพื่อยืนยันลบ' : `ลบ${placeLabel}`}
                             </Button>
                         ) : <span />}
                         <Button className="bg-[#2FBF83] text-[#08222C] font-medium" isLoading={saving} isDisabled={!coords || (isNew && (!name.trim() || !(Number(capacity) > 0)))}

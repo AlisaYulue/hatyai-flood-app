@@ -1,5 +1,6 @@
 // component/AdminHelpTab.jsx
 import { useCallback, useEffect, useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { HELP_TYPES, URGENCY, STATUS_LABEL } from './help-meta';
 
 const TABS = ['pending', 'open', 'in_progress', 'resolved', 'rejected'];
@@ -8,6 +9,7 @@ export default function AdminHelpTab({ authHeaders, onUnauthorized, showToast, o
     const [tab, setTab] = useState('pending');
     const [items, setItems] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
     const load = useCallback(async (silent) => {
         if (!silent) setLoading(true);
@@ -41,6 +43,20 @@ export default function AdminHelpTab({ authHeaders, onUnauthorized, showToast, o
         showToast(`เปลี่ยนสถานะเป็น "${STATUS_LABEL[status]}" แล้ว`);
         load(true);
         onChanged?.(); // อัปเดตตัวเลขด้านบน
+    };
+
+    // กดครั้งแรก = ขอยืนยัน, กดครั้งที่สอง = ลบจริง
+    const remove = async (id) => {
+        if (confirmDeleteId !== id) return setConfirmDeleteId(id);
+        setConfirmDeleteId(null);
+        const res = await fetch('/api/admin/help-requests', {
+            method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ id }),
+        });
+        if (res.status === 401) return onUnauthorized();
+        if (!res.ok) return showToast('ลบไม่สำเร็จ', 'error');
+        showToast('ลบคำขอแล้ว', 'muted');
+        load(true);
+        onChanged?.();
     };
 
     const btn = 'text-xs px-3 py-1.5 rounded-lg border border-[#08222C]/15 text-[#08222C]/70 hover:bg-[#08222C]/5';
@@ -92,6 +108,13 @@ export default function AdminHelpTab({ authHeaders, onUnauthorized, showToast, o
                                 {h.status === 'open' && <button className={btn} onClick={() => setStatus(h.id, 'in_progress')}>กำลังช่วยเหลือ</button>}
                                 {(h.status === 'open' || h.status === 'in_progress') && <button className={btn} onClick={() => setStatus(h.id, 'resolved')}>เสร็จสิ้น</button>}
                                 {(h.status === 'resolved' || h.status === 'rejected') && <button className={btn} onClick={() => setStatus(h.id, 'pending')}>ย้ายกลับรอตรวจสอบ</button>}
+                                <button
+                                    className={`${btn} inline-flex items-center gap-1 ${confirmDeleteId === h.id ? '!bg-red-500 !text-white !border-transparent' : '!text-red-500 !border-red-200'}`}
+                                    onClick={() => remove(h.id)}
+                                    onBlur={() => setConfirmDeleteId((id) => (id === h.id ? null : id))}
+                                >
+                                    <Trash2 size={12} />{confirmDeleteId === h.id ? 'กดอีกครั้งเพื่อลบ' : 'ลบ'}
+                                </button>
                             </div>
                         </div>
                     );

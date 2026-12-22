@@ -57,12 +57,17 @@ export default async function handler(req, res) {
             return res.status(200).json({ message: 'อัปเดตข้อมูลจุดฝากรถสำเร็จ' });
         }
 
-        // DELETE = ลบเฉพาะหมุด (ตั้งพิกัดเป็น 0) ข้อมูลจุดฝากรถยังอยู่
-        const remove = req.method === 'DELETE';
-        if (!remove && !inThailand(lat, lng)) return res.status(400).json({ error: 'พิกัดไม่ถูกต้อง' });
+        // DELETE = เอาจุดฝากรถนี้ออกจากแผนที่และหน้า admin (is_active = 0 ข้อมูลยังอยู่ในฐานข้อมูล กู้คืนได้)
+        if (req.method === 'DELETE') {
+            const [r] = await db.query('UPDATE parking_spots SET is_active = 0 WHERE id = ?', [id]);
+            if (r.affectedRows === 0) return res.status(404).json({ error: 'ไม่พบจุดฝากรถนี้' });
+            return res.status(200).json({ message: 'ลบจุดฝากรถแล้ว' });
+        }
+
+        if (!inThailand(lat, lng)) return res.status(400).json({ error: 'พิกัดไม่ถูกต้อง' });
         const [result] = await db.query(
             'UPDATE parking_spots SET latitude = ?, longitude = ? WHERE id = ?',
-            [remove ? 0 : lat, remove ? 0 : lng, id]
+            [lat, lng, id]
         );
         if (result.affectedRows === 0) return res.status(404).json({ error: 'ไม่พบจุดฝากรถนี้' });
         return res.status(200).json({ message: 'อัปเดตพิกัดแล้ว' });

@@ -52,7 +52,13 @@ export default async function handler(req, res) {
             return res.status(200).json({ message: 'อัปเดตข้อมูลศูนย์อพยพสำเร็จ' });
         }
 
-        // DELETE = ลบเฉพาะหมุด (ตั้งพิกัดเป็น 0) ข้อมูลศูนย์ยังอยู่
+        // DELETE = เอาศูนย์นี้ออกจากแผนที่และหน้า admin (is_active = 0 ข้อมูลยังอยู่ในฐานข้อมูล กู้คืนได้)
+        if (req.method === 'DELETE') {
+            const [r] = await db.query('UPDATE evacuation_centers SET is_active = 0 WHERE id = ?', [id]);
+            if (r.affectedRows === 0) return res.status(404).json({ error: 'ไม่พบศูนย์อพยพนี้' });
+            return res.status(200).json({ message: 'ลบศูนย์อพยพแล้ว' });
+        }
+
         let lat = 0;
         let lng = 0;
         if (req.method === 'PATCH') {

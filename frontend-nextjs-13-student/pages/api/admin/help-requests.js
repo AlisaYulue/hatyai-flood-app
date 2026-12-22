@@ -1,9 +1,9 @@
+// เนื้อหาสำหรับ pages/api/admin/help-requests.js (วางทับทั้งไฟล์)
 import db from '../../../lib/db';
 
 const STATUSES = ['pending', 'open', 'in_progress', 'resolved', 'rejected'];
 
 export default async function handler(req, res) {
-    // ใช้ x-admin-key แบบเดียวกับ API แอดมินอื่น — ปรับชื่อ env ให้ตรงของจริง
     if (!process.env.ADMIN_KEY || req.headers['x-admin-key'] !== process.env.ADMIN_KEY) {
         return res.status(401).json({ error: 'Unauthorized' });
     }
@@ -25,6 +25,14 @@ export default async function handler(req, res) {
                 [status, admin_note ?? null, id]);
             return res.status(200).json({ ok: true });
         }
+        if (req.method === 'DELETE') {
+            const { id } = req.body || {};
+            if (!id) return res.status(400).json({ error: 'ไม่พบ id ของคำขอ' });
+            const [result] = await db.query('DELETE FROM help_requests WHERE id = ?', [id]);
+            if (result.affectedRows === 0) return res.status(404).json({ error: 'ไม่พบคำขอนี้' });
+            return res.status(200).json({ ok: true });
+        }
+        res.setHeader('Allow', ['GET', 'PATCH', 'DELETE']);
         res.status(405).json({ error: 'Method not allowed' });
     } catch (e) {
         console.error('[admin/help-requests]', e);

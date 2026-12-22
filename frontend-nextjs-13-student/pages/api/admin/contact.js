@@ -1,8 +1,7 @@
+// เนื้อหาสำหรับ pages/api/admin/contact.js (วางทับทั้งไฟล์)
 import db from '../../../lib/db';
 import { sendContactReplyEmail } from '../../../lib/contactMail';
 
-// การป้องกันแบบง่ายด้วย shared key — ใช้ pattern เดียวกับ pages/api/admin/reports.js
-// (ไม่ต้องพึ่ง lib/Admin.js อีกต่อไป)
 function checkAuth(req) {
     return req.headers['x-admin-key'] && req.headers['x-admin-key'] === process.env.ADMIN_KEY;
 }
@@ -42,7 +41,6 @@ export default async function handler(req, res) {
                 [admin_reply.trim(), id]
             );
 
-            // MySQL ไม่มี RETURNING ต้อง SELECT กลับมาเอง
             const [rows] = await db.query('SELECT * FROM contact_messages WHERE id = ?', [id]);
             const updated = rows[0];
             if (!updated) return res.status(404).json({ error: 'ไม่พบข้อความนี้' });
@@ -56,7 +54,6 @@ export default async function handler(req, res) {
                 });
             } catch (mailErr) {
                 console.error('[admin/contact] reply mail failed:', mailErr);
-                // ไม่ throw ต่อ เพราะข้อมูลบันทึกสำเร็จแล้ว แค่เมลอาจส่งไม่ออก
             }
 
             return res.status(200).json({ ok: true, message: updated });
@@ -66,6 +63,19 @@ export default async function handler(req, res) {
         }
     }
 
-    res.setHeader('Allow', ['GET', 'PATCH']);
+    if (req.method === 'DELETE') {
+        const { id } = req.body || {};
+        if (!id) return res.status(400).json({ error: 'ไม่พบ id ของข้อความ' });
+        try {
+            const [result] = await db.query('DELETE FROM contact_messages WHERE id = ?', [id]);
+            if (result.affectedRows === 0) return res.status(404).json({ error: 'ไม่พบข้อความนี้' });
+            return res.status(200).json({ ok: true });
+        } catch (e) {
+            console.error('[admin/contact] delete failed:', e);
+            return res.status(500).json({ error: 'ลบไม่สำเร็จ' });
+        }
+    }
+
+    res.setHeader('Allow', ['GET', 'PATCH', 'DELETE']);
     return res.status(405).json({ error: 'Method not allowed' });
 }

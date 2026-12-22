@@ -30,11 +30,12 @@ import {
 } from 'lucide-react';
 import { I18nProvider } from '@react-aria/i18n';
 import { parseDate, today, getLocalTimeZone } from '@internationalized/date';
-import { GuideIcon, GUIDE_ICON_OPTIONS, GUIDE_ICON_LABELS } from '../lib/guide-icons';
 import WaterGauge from '../component/WaterGauge';
 import AdminContactTab from '../component/AdminContactTab';
 import AdminHelpTab from '../component/AdminHelpTab';
 import LocationEditor from '../component/LocationEditor';
+import AdminAlertsTab from '../component/AdminAlertsTab';
+import AdminPlaceCard from '../component/AdminPlaceCard';
 
 const EyeIcon = (props) => (
     <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 text-gray-400" {...props}>
@@ -77,7 +78,6 @@ const RISK_STYLES = {
     Danger: 'bg-orange-400/15 text-orange-600 border-orange-400/30',
 };
 
-const COLOR_PRESETS = ['#2FBF83', '#FF6B4A', '#1C6E8C', '#08222C', '#8B5CF6', '#E0B84C'];
 
 const FIELD_CLASSNAMES = {
     input: "font-['Noto_Sans_Thai'] leading-relaxed !outline-none text-[#08222C]",
@@ -85,8 +85,6 @@ const FIELD_CLASSNAMES = {
     description: "pt-1 font-['Noto_Sans_Thai'] leading-relaxed text-xs",
 };
 
-const emptySection = () => ({ heading: '', itemsText: '' });
-const emptyGuideForm = () => ({ id: '', icon: 'Package', color: COLOR_PRESETS[0], title: '', subtitle: '', sections: [emptySection()] });
 
 let toastSeq = 1;
 
@@ -120,15 +118,6 @@ export default function AdminPage() {
 
     const [contactMessages, setContactMessages] = useState([]);
     const [loadingContact, setLoadingContact] = useState(true);
-
-    const [guideTopics, setGuideTopics] = useState([]);
-    const [guideSearch, setGuideSearch] = useState('');
-    const [loadingGuide, setLoadingGuide] = useState(true);
-    const [guideForm, setGuideForm] = useState(emptyGuideForm());
-    const [guideError, setGuideError] = useState('');
-    const [savingGuide, setSavingGuide] = useState(false);
-    const [isNewTopic, setIsNewTopic] = useState(true);
-    const guideModal = useDisclosure();
 
     // --- ศูนย์อพยพ ---
     const [evacCenters, setEvacCenters] = useState([]);
@@ -229,17 +218,6 @@ export default function AdminPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [adminKey]);
 
-    const loadGuide = useCallback(async () => {
-        if (!adminKey) return;
-        setLoadingGuide(true);
-        try {
-            const res = await fetch('/api/admin/guide', { headers: authHeaders() });
-            const data = await res.json();
-            setGuideTopics(Array.isArray(data.topics) ? data.topics : []);
-        } catch (e) { console.error(e); } finally { setLoadingGuide(false); }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [adminKey]);
-
     const loadContact = useCallback(async (silent) => {
         if (!adminKey) return;
         if (!silent) setLoadingContact(true);
@@ -304,11 +282,10 @@ export default function AdminPage() {
         if (!adminKey) return;
         loadReports();
         loadAlerts();
-        loadGuide();
         loadContact();
         loadEvac();
         loadParking();
-    }, [adminKey, loadReports, loadAlerts, loadGuide, loadContact, loadEvac, loadParking]);
+    }, [adminKey, loadReports, loadAlerts, loadContact, loadEvac, loadParking]);
 
     // ดึงรายงานและข้อความใหม่ทุก 20 วินาที
     useEffect(() => {
@@ -342,6 +319,44 @@ export default function AdminPage() {
         } finally {
             setActingId(null);
         }
+    };
+
+    const saveEvac = async (id, values) => {
+        setUpdatingEvac(id);
+        try {
+            const res = await fetch('/api/admin/evacuation', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ id, ...values }) });
+            if (res.status === 401) return handleUnauthorized();
+            if (!res.ok) throw new Error('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+            showToast('บันทึกข้อมูลศูนย์อพยพแล้ว');
+            await loadEvac();
+        } catch (e) { showToast(e.message, 'error'); } finally { setUpdatingEvac(null); }
+    };
+
+    const saveParking = async (id, values) => {
+        setUpdatingParking(id);
+        try {
+            const res = await fetch('/api/admin/parking', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ id, ...values }) });
+            if (res.status === 401) return handleUnauthorized();
+            if (!res.ok) throw new Error('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+            showToast('บันทึกข้อมูลจุดฝากรถแล้ว');
+            await loadParking();
+        } catch (e) { showToast(e.message, 'error'); } finally { setUpdatingParking(null); }
+    };
+
+    const deleteReport = (id) => {
+        askConfirm({
+            title: 'ลบรายงานนี้?',
+            description: 'รายงานจะหายถาวร และหมุดจะหายจากแผนที่ ย้อนกลับไม่ได้',
+            onConfirm: async () => {
+                try {
+                    const res = await fetch('/api/admin/reports', { method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ id }) });
+                    if (res.status === 401) return handleUnauthorized();
+                    if (!res.ok) throw new Error();
+                    await loadReports();
+                    showToast('ลบรายงานแล้ว', 'muted');
+                } catch (e) { showToast('ลบไม่สำเร็จ ลองใหม่อีกครั้ง', 'error'); }
+            },
+        });
     };
 
     const handleCreateAlert = async () => {
@@ -441,52 +456,6 @@ export default function AdminPage() {
         }
     };
 
-    const openCreateGuide = () => { setIsNewTopic(true); setGuideError(''); setGuideForm(emptyGuideForm()); guideModal.onOpen(); };
-    const openEditGuide = (topic) => {
-        setIsNewTopic(false); setGuideError('');
-        setGuideForm({
-            id: topic.id, icon: topic.icon || 'Package', color: topic.color || COLOR_PRESETS[0], title: topic.title || '', subtitle: topic.subtitle || '',
-            sections: (topic.sections && topic.sections.length ? topic.sections : [{ heading: '', items: [] }]).map((s) => ({ heading: s.heading || '', itemsText: (s.items || []).join('\n') })),
-        });
-        guideModal.onOpen();
-    };
-
-    const updateSection = (idx, patch) => { setGuideForm((f) => ({ ...f, sections: f.sections.map((s, i) => (i === idx ? { ...s, ...patch } : s)) })); };
-    const addSection = () => setGuideForm((f) => ({ ...f, sections: [...f.sections, emptySection()] }));
-    const removeSection = (idx) => setGuideForm((f) => ({ ...f, sections: f.sections.filter((_, i) => i !== idx) }));
-
-    const handleSaveGuide = async () => {
-        if (isNewTopic && !guideForm.id.trim()) return setGuideError('กรุณาระบุรหัสหมวด (id) เช่น before, during');
-        if (!guideForm.title.trim()) return setGuideError('กรุณาระบุชื่อหมวด');
-        const sections = guideForm.sections.map((s) => ({ heading: s.heading.trim(), items: s.itemsText.split('\n').map((t) => t.trim()).filter(Boolean) })).filter((s) => s.heading && s.items.length > 0);
-        if (sections.length === 0) return setGuideError('กรุณาเพิ่มอย่างน้อย 1 หัวข้อย่อยพร้อมรายการ');
-        setGuideError(''); setSavingGuide(true);
-        try {
-            const payload = { id: guideForm.id.trim(), icon: guideForm.icon, color: guideForm.color, title: guideForm.title.trim(), subtitle: guideForm.subtitle.trim(), sort_order: isNewTopic ? guideTopics.length + 1 : undefined, sections };
-            const res = await fetch('/api/admin/guide', { method: isNewTopic ? 'POST' : 'PATCH', headers: authHeaders(), body: JSON.stringify(payload) });
-            if (res.status === 401) return handleUnauthorized();
-            if (!res.ok) { const data = await res.json().catch(() => ({})); throw new Error(data.error || 'บันทึกคู่มือไม่สําเร็จ'); }
-            guideModal.onClose(); await loadGuide(); showToast(isNewTopic ? 'เพิ่มหมวดคู่มือแล้ว' : 'บันทึกการแก้ไขแล้ว');
-        } catch (e) {
-            setGuideError(e.message); showToast(e.message, 'error');
-        } finally {
-            setSavingGuide(false);
-        }
-    };
-
-    const deleteGuideTopic = (topic) => {
-        askConfirm({
-            title: `ลบหมวด "${topic.title}"?`, description: 'เนื้อหาทั้งหมวดจะหายไปจากคู่มือบนแอปทันที และย้อนกลับไม่ได้',
-            onConfirm: async () => {
-                try {
-                    const res = await fetch('/api/admin/guide', { method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ id: topic.id }) });
-                    if (res.status === 401) return handleUnauthorized();
-                    await loadGuide(); showToast('ลบหมวดคู่มือแล้ว', 'muted');
-                } catch (e) { showToast('ลบไม่สำเร็จ ลองใหม่อีกครั้ง', 'error'); }
-            },
-        });
-    };
-
     const handleUnauthorized = () => { sessionStorage.removeItem('adminKey'); setAdminKey(''); setKeyError('เซสชันหมดอายุหรือรหัสไม่ถูกต้อง กรุณากรอกใหม่'); };
     const handleLogoutKey = () => { sessionStorage.removeItem('adminKey'); setAdminKey(''); setKeyInput(''); };
 
@@ -496,12 +465,6 @@ export default function AdminPage() {
         if (!q) return activeReportListRaw;
         return activeReportListRaw.filter((r) => (r.location_name || '').toLowerCase().includes(q));
     }, [activeReportListRaw, reportsSearch]);
-
-    const filteredGuideTopics = useMemo(() => {
-        const q = guideSearch.trim().toLowerCase();
-        if (!q) return guideTopics;
-        return guideTopics.filter((t) => (t.title || '').toLowerCase().includes(q) || (t.subtitle || '').toLowerCase().includes(q));
-    }, [guideTopics, guideSearch]);
 
     const activeAlertCount = useMemo(() => alerts.filter((a) => a.is_active).length, [alerts]);
     const pendingContactCount = useMemo(() => contactMessages.filter((m) => m.status !== 'replied').length, [contactMessages]);
@@ -647,92 +610,60 @@ export default function AdminPage() {
                     classNames={{ tabList: 'gap-6 border-b border-[#08222C]/10', cursor: 'bg-[#FF6B4A]', tab: 'px-1 h-12', tabContent: 'text-[#08222C]/50 group-data-[selected=true]:text-[#08222C] font-medium' }}
                 >
                     <Tab key="alerts" title={<div className="flex items-center gap-2"><Megaphone size={16} />ประกาศแจ้งเตือน</div>}>
+                        <AdminAlertsTab
+                            form={alertForm} setForm={setAlertForm} onCreate={handleCreateAlert} creating={creatingAlert}
+                            error={alertError} alerts={alerts} loading={loadingAlerts}
+                            onToggle={toggleAlertActive} onDelete={deleteAlert} isMounted={isMounted}
+                        />
+                    </Tab>
+
+                    <Tab key="evac" title={<div className="flex items-center gap-2"><Tent size={16} />ศูนย์อพยพ</div>}>
                         <div className="py-6">
-                            <p className="text-sm text-[#08222C]/50">ตั้งประกาศล่วงหน้าได้ เช่น เตรียมขนย้ายของล่วงหน้า 3 วัน ประกาศจะขึ้นเป็น popup ที่หน้าแผนที่หลักทันทีที่สร้าง</p>
-                            <Card className="mt-5 rounded-2xl border border-[#08222C]/10 shadow-none">
-                                <CardBody className="p-5 md:p-6 grid md:grid-cols-2 gap-5">
-                                    <div className="flex flex-col gap-4">
-                                        <div className="flex flex-col gap-1.5">
-                                            <label className="text-sm font-medium text-[#08222C]">ระดับความเสี่ยงภาพรวม</label>
-                                            <Select selectedKeys={[alertForm.risk_level]} onChange={(e) => setAlertForm((f) => ({ ...f, risk_level: e.target.value }))} variant="bordered" classNames={FIELD_CLASSNAMES}>
-                                                <SelectItem key="Warning">เฝ้าระวัง (Warning)</SelectItem>
-                                                <SelectItem key="Critical">วิกฤต (Critical)</SelectItem>
-                                            </Select>
-                                        </div>
-                                        <div className="flex flex-col gap-1.5">
-                                            <label className="text-sm font-medium text-[#08222C]">หัวข้อประกาศ</label>
-                                            <Input placeholder="เช่น คาดว่าจะมีน้ำท่วมในพื้นที่คลองอู่ตะเภา" value={alertForm.title} onChange={(e) => setAlertForm((f) => ({ ...f, title: e.target.value }))} variant="bordered" classNames={FIELD_CLASSNAMES} />
-                                        </div>
-                                        <div className="flex flex-col gap-1.5">
-                                            <label className="text-sm font-medium text-[#08222C]">วันที่คาดว่าจะเกิดเหตุ</label>
-                                            {isMounted ? (
-                                                <HeroUIProvider locale="th-TH-u-ca-buddhist">
-                                                    <DatePicker value={alertForm.alert_date ? parseDate(alertForm.alert_date) : null} onChange={(date) => setAlertForm((f) => ({ ...f, alert_date: date ? date.toString() : '' }))} minValue={today(getLocalTimeZone())} variant="bordered" classNames={{ base: "font-['Noto_Sans_Thai']", inputWrapper: "border-[#08222C]/15 data-[hover=true]:border-[#1C6E8C] data-[focus=true]:border-[#1C6E8C] bg-white shadow-none !outline-none", segment: "focus:!outline-none" }} />
-                                                </HeroUIProvider>
-                                            ) : <div className="h-[42px] w-full rounded-xl border border-[#08222C]/15 bg-white/50 animate-pulse" />}
-                                        </div>
-                                        <div className="flex flex-col gap-1.5 pt-1">
-                                            <label className="text-sm font-medium text-[#08222C]">ระดับความเสี่ยงคาดการณ์ 3 วัน</label>
-                                            <div className="grid grid-cols-3 gap-3">
-                                                <div className="flex flex-col gap-1.5">
-                                                    <span className="text-xs font-medium text-[#08222C]/70">วันนี้</span>
-                                                    <Select aria-label="ความเสี่ยงวันนี้" selectedKeys={[alertForm.risk_today]} onChange={(e) => setAlertForm((f) => ({ ...f, risk_today: e.target.value }))} variant="bordered" classNames={{ ...FIELD_CLASSNAMES, trigger: "h-11 min-h-[44px]", value: "text-xs sm:text-sm font-medium" }}>
-                                                        <SelectItem key="เสี่ยงต่ำ">เสี่ยงต่ำ</SelectItem><SelectItem key="เสี่ยงปานกลาง">เสี่ยงปานกลาง</SelectItem><SelectItem key="เสี่ยงสูง">เสี่ยงสูง</SelectItem><SelectItem key="วิกฤต">วิกฤต</SelectItem>
-                                                    </Select>
-                                                </div>
-                                                <div className="flex flex-col gap-1.5">
-                                                    <span className="text-xs font-medium text-[#08222C]/70">พรุ่งนี้</span>
-                                                    <Select aria-label="ความเสี่ยงพรุ่งนี้" selectedKeys={[alertForm.risk_tomorrow]} onChange={(e) => setAlertForm((f) => ({ ...f, risk_tomorrow: e.target.value }))} variant="bordered" classNames={{ ...FIELD_CLASSNAMES, trigger: "h-11 min-h-[44px]", value: "text-xs sm:text-sm font-medium" }}>
-                                                        <SelectItem key="เสี่ยงต่ำ">เสี่ยงต่ำ</SelectItem><SelectItem key="เสี่ยงปานกลาง">เสี่ยงปานกลาง</SelectItem><SelectItem key="เสี่ยงสูง">เสี่ยงสูง</SelectItem><SelectItem key="วิกฤต">วิกฤต</SelectItem>
-                                                    </Select>
-                                                </div>
-                                                <div className="flex flex-col gap-1.5">
-                                                    <span className="text-xs font-medium text-[#08222C]/70">มะรืน</span>
-                                                    <Select aria-label="ความเสี่ยงมะรืน" selectedKeys={[alertForm.risk_day_after]} onChange={(e) => setAlertForm((f) => ({ ...f, risk_day_after: e.target.value }))} variant="bordered" classNames={{ ...FIELD_CLASSNAMES, trigger: "h-11 min-h-[44px]", value: "text-xs sm:text-sm font-medium" }}>
-                                                        <SelectItem key="เสี่ยงต่ำ">เสี่ยงต่ำ</SelectItem><SelectItem key="เสี่ยงปานกลาง">เสี่ยงปานกลาง</SelectItem><SelectItem key="เสี่ยงสูง">เสี่ยงสูง</SelectItem><SelectItem key="วิกฤต">วิกฤต</SelectItem>
-                                                    </Select>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div className="flex flex-col gap-4">
-                                        <div className="flex flex-col gap-1.5 flex-1">
-                                            <label className="text-sm font-medium text-[#08222C]">รายละเอียดเพิ่มเติม / สิ่งที่ควรทำ</label>
-                                            <Textarea placeholder="เช่น เตรียมถุงยังชีพ น้ำดื่ม และย้ายของมีค่าขึ้นที่สูง" minRows={7} value={alertForm.message} onChange={(e) => setAlertForm((f) => ({ ...f, message: e.target.value }))} variant="bordered" classNames={FIELD_CLASSNAMES} />
-                                        </div>
-                                        {alertError && <div className="flex items-center gap-1.5 text-sm text-red-500"><AlertCircle size={14} />{alertError}</div>}
-                                        <Button onClick={handleCreateAlert} isLoading={creatingAlert} startContent={!creatingAlert && <Plus size={16} />} className="bg-[#FF6B4A] text-[#08222C] font-medium rounded-xl h-11 mt-auto">เผยแพร่ประกาศ</Button>
-                                    </div>
-                                </CardBody>
-                            </Card>
-                            <div className="mt-5 flex flex-col gap-2">
-                                {loadingAlerts && <SkeletonList rows={3} />}
-                                {!loadingAlerts && alerts.length === 0 && <EmptyState text="ยังไม่มีประกาศ" />}
-                                {alerts.map((a) => (
-                                    <Card key={a.id} className="rounded-xl border border-[#08222C]/10 shadow-none transition-shadow hover:shadow-sm">
-                                        <CardBody className="flex-row items-center justify-between gap-3 px-4 py-3">
-                                            <div className="flex items-start gap-3">
-                                                <Chip size="sm" variant="bordered" className={`shrink-0 ${RISK_STYLES[a.risk_level] || ''}`}>{a.risk_level}</Chip>
-                                                <div>
-                                                    <div className="flex items-center gap-1.5">
-                                                        {a.is_active && <span className="relative flex h-1.5 w-1.5 shrink-0"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#2FBF83] opacity-75" /><span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#2FBF83]" /></span>}
-                                                        <p className={`text-sm font-medium text-[#08222C] ${!a.is_active ? 'line-through opacity-40' : ''}`}>{a.title}</p>
-                                                    </div>
-                                                    <p className="text-xs text-[#08222C]/45">แจ้งเมื่อ {new Date(a.created_at).toLocaleDateString('th-TH')} · เกิดเหตุ {new Date(a.alert_date).toLocaleDateString('th-TH')}</p>
-                                                </div>
-                                            </div>
-                                            <div className="flex items-center gap-2 shrink-0">
-                                                <Button size="sm" variant="flat" startContent={<Power size={13} />} onClick={() => toggleAlertActive(a)} className="bg-[#08222C]/5 text-[#08222C]/70">{a.is_active ? 'ถอนประกาศ' : 'เผยแพร่อีกครั้ง'}</Button>
-                                                <Button size="sm" variant="flat" isIconOnly onClick={() => deleteAlert(a.id)} className="bg-red-50 text-red-500" aria-label="ลบประกาศ"><Trash2 size={14} /></Button>
-                                            </div>
-                                        </CardBody>
-                                    </Card>
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
+                                <p className="text-sm text-[#08222C]/50">อัปเดตจำนวนผู้เข้าพักในแต่ละศูนย์อพยพ เพื่อให้ประชาชนทราบสถานะว่าว่าง/เต็มแบบเรียลไทม์บนแผนที่</p>
+                                <LocationEditor authHeaders={authHeaders} onSaved={loadEvac} onUnauthorized={handleUnauthorized} showToast={showToast} />
+                            </div>
+                            <div className="grid md:grid-cols-2 gap-4">
+                                {loadingEvac && <SkeletonList rows={3} />}
+                                {!loadingEvac && evacCenters.length === 0 && <EmptyState text="ยังไม่มีข้อมูลศูนย์อพยพในระบบ" />}
+                                {evacCenters.map((c) => (
+                                    <AdminPlaceCard
+                                        key={`${c.id}-${c.current_occupancy}-${c.capacity}`}
+                                        place={c} unit="คน" saving={updatingEvac === c.id}
+                                        onSave={(v) => saveEvac(c.id, v)}
+                                        editor={<LocationEditor center={c} authHeaders={authHeaders} onSaved={loadEvac} onUnauthorized={handleUnauthorized} showToast={showToast} />}
+                                    />
                                 ))}
                             </div>
                         </div>
                     </Tab>
 
-                    <Tab key="reports" title={<div className="flex items-center gap-2"><ListChecks size={16} />รายงานผู้ใช้</div>}>
+                    <Tab key="parking" title={<div className="flex items-center gap-2"><Car size={16} />จุดฝากรถ</div>}>
+                        <div className="py-6">
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
+                                <p className="text-sm text-[#08222C]/50">อัปเดตจำนวนรถที่ฝากในแต่ละจุด เพื่อให้ประชาชนทราบสถานะว่าว่าง/เต็มแบบเรียลไทม์บนแผนที่</p>
+                                <LocationEditor type="parking" authHeaders={authHeaders} onSaved={loadParking} onUnauthorized={handleUnauthorized} showToast={showToast} />
+                            </div>
+                            <div className="grid md:grid-cols-2 gap-4">
+                                {loadingParking && <SkeletonList rows={3} />}
+                                {!loadingParking && parkingSpots.length === 0 && <EmptyState text="ยังไม่มีข้อมูลจุดฝากรถในระบบ" />}
+                                {parkingSpots.map((p) => (
+                                    <AdminPlaceCard
+                                        key={`${p.id}-${p.current_occupancy}-${p.capacity}`}
+                                        place={p} unit="คัน" saving={updatingParking === p.id}
+                                        onSave={(v) => saveParking(p.id, v)}
+                                        editor={<LocationEditor type="parking" center={p} authHeaders={authHeaders} onSaved={loadParking} onUnauthorized={handleUnauthorized} showToast={showToast} />}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    </Tab>
+
+                    <Tab key="help" title={<div className="flex items-center gap-2"><LifeBuoy size={16} />ขอความช่วยเหลือ{helpStats.pending > 0 && <Chip size="sm" className="bg-[#FF6B4A]/15 text-[#FF6B4A] h-5 px-1.5">{helpStats.pending}</Chip>}</div>}>
+                        <AdminHelpTab authHeaders={authHeaders} onUnauthorized={handleUnauthorized} showToast={showToast} onChanged={loadHelp} />
+                    </Tab>
+
+                    <Tab key="reports" title={<div className="flex items-center gap-2"><ListChecks size={16} />รายงานผู้ใช้{pending.length > 0 && <Chip size="sm" className="bg-[#FF6B4A]/15 text-[#FF6B4A] h-5 px-1.5">{pending.length}</Chip>}</div>}>
                         <div className="py-6">
                             <p className="text-sm text-[#08222C]/50">ตรวจสอบความถูกต้องก่อนกดยอมรับ — เมื่อยอมรับแล้วหมุดจะแสดงบนแผนที่หลักทันที</p>
                             <div className="mt-4 flex flex-col md:flex-row md:items-center gap-3">
@@ -755,6 +686,7 @@ export default function AdminPage() {
                                                     <p className="text-sm font-medium text-[#08222C]">{r.location_name}</p>
                                                     <p className="text-xs text-[#08222C]/45 flex items-center gap-1"><Waves size={11} />ความลึก {Number(r.water_level_meters).toFixed(2)} ม. · {new Date(r.reported_at).toLocaleString('th-TH')}</p>
                                                     <a href={`https://www.google.com/maps?q=${r.latitude},${r.longitude}`} target="_blank" rel="noreferrer" className="text-xs text-[#1C6E8C] hover:underline inline-flex items-center gap-1 mt-0.5"><MapPinned size={11} />เปิดพิกัดใน Google Maps<ExternalLink size={10} /></a>
+                                                    <button onClick={() => deleteReport(r.id)} className="ml-3 text-xs text-red-500 hover:underline inline-flex items-center gap-1 mt-0.5"><Trash2 size={11} />ลบรายงาน</button>
                                                 </div>
                                             </div>
                                             {reportsTab === 'pending' && (
@@ -771,209 +703,11 @@ export default function AdminPage() {
                         </div>
                     </Tab>
 
-                    <Tab key="guide" title={<div className="flex items-center gap-2"><BookOpen size={16} />คู่มือ</div>}>
-                        <div className="py-6">
-                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                                <p className="text-sm text-[#08222C]/50">แก้ไขเนื้อหาคู่มือเตรียมพร้อมรับมือน้ําท่วมที่แสดงบนแอปได้จากที่นี่ — บันทึกแล้วมีผลทันที</p>
-                                <div className="flex items-center gap-2 shrink-0">
-                                    <Input size="sm" placeholder="ค้นหาหมวด..." value={guideSearch} onChange={(e) => setGuideSearch(e.target.value)} startContent={<Search size={14} className="text-[#08222C]/40" />} variant="bordered" className="w-[180px]" classNames={{ input: "font-['Noto_Sans_Thai'] leading-relaxed !outline-none", inputWrapper: 'bg-white border-[#08222C]/15 group-data-[focus-visible=true]:outline-none group-data-[focus-visible=true]:ring-0 py-2' }} />
-                                    <Button size="sm" onClick={openCreateGuide} startContent={<Plus size={15} />} className="bg-[#08222C] text-[#F3F8F7] font-medium rounded-xl shrink-0">เพิ่มหมวด</Button>
-                                </div>
-                            </div>
-                            <div className="mt-5 flex flex-col gap-3">
-                                {loadingGuide && <SkeletonList rows={4} />}
-                                {!loadingGuide && guideTopics.length === 0 && <EmptyState text="ยังไม่มีข้อมูลคู่มือ (ต้องรัน db/migration_guide.sql ก่อน)" />}
-                                {!loadingGuide && guideTopics.length > 0 && filteredGuideTopics.length === 0 && <EmptyState text={`ไม่พบหมวดที่ตรงกับ "${guideSearch}"`} />}
-                                {filteredGuideTopics.map((t) => (
-                                    <Card key={t.id} className="rounded-xl border border-[#08222C]/10 shadow-none transition-shadow hover:shadow-sm">
-                                        <CardBody className="flex-row items-center justify-between gap-3 px-4 py-3.5">
-                                            <div className="flex items-center gap-3 min-w-0">
-                                                <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style={{ background: `${t.color}1F`, color: t.color }}><GuideIcon name={t.icon} size={17} /></div>
-                                                <div className="min-w-0">
-                                                    <p className="text-sm font-medium text-[#08222C] truncate">{t.title}</p>
-                                                    <p className="text-xs text-[#08222C]/45 truncate">{t.subtitle} · {(t.sections || []).length} หัวข้อย่อย</p>
-                                                </div>
-                                            </div>
-                                            <div className="flex items-center gap-2 shrink-0">
-                                                <Button size="sm" variant="flat" isIconOnly onClick={() => openEditGuide(t)} className="bg-[#08222C]/5 text-[#08222C]/70" aria-label="แก้ไข"><Pencil size={14} /></Button>
-                                                <Button size="sm" variant="flat" isIconOnly onClick={() => deleteGuideTopic(t)} className="bg-red-50 text-red-500" aria-label="ลบ"><Trash2 size={14} /></Button>
-                                            </div>
-                                        </CardBody>
-                                    </Card>
-                                ))}
-                            </div>
-                        </div>
-                    </Tab>
-
-                    <Tab key="evac" title={<div className="flex items-center gap-2"><Tent size={16} />ศูนย์อพยพ</div>}>
-                        <div className="py-6">
-                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
-                                <p className="text-sm text-[#08222C]/50">อัปเดตจำนวนผู้เข้าพักในแต่ละศูนย์อพยพ เพื่อให้ประชาชนทราบสถานะว่าว่าง/เต็มแบบเรียลไทม์บนแผนที่</p>
-                                <LocationEditor authHeaders={authHeaders} onSaved={loadEvac} onUnauthorized={handleUnauthorized} showToast={showToast} />
-                            </div>
-                            <div className="grid md:grid-cols-2 gap-4">
-                                {loadingEvac && <SkeletonList rows={3} />}
-                                {!loadingEvac && evacCenters.length === 0 && <EmptyState text="ยังไม่มีข้อมูลศูนย์อพยพในระบบ" />}
-                                {evacCenters.map((c) => {
-                                    const dbCap = Number(c.capacity) || 0;
-                                    const dbOcc = Number(c.current_occupancy) || 0;
-                                    const upd = evacUpdates[c.id] || {};
-                                    const currentCap = upd.capacity !== undefined ? upd.capacity : dbCap;
-                                    const currentOcc = upd.current_occupancy !== undefined ? upd.current_occupancy : dbOcc;
-                                    const isFull = currentCap > 0 && currentOcc >= currentCap;
-
-                                    return (
-                                        <Card key={c.id} className="rounded-xl border border-[#08222C]/10 shadow-none">
-                                            <CardBody className="gap-4 p-5">
-                                                <div className="flex items-start justify-between gap-3">
-                                                    <h3 className="font-semibold text-[#08222C] text-[15px]">{c.name}</h3>
-                                                    <LocationEditor center={c} authHeaders={authHeaders} onSaved={loadEvac} onUnauthorized={handleUnauthorized} showToast={showToast} />
-                                                </div>
-                                                <div className="flex flex-col gap-3">
-                                                    <div className="flex gap-3">
-                                                        <div className="flex-1 flex flex-col gap-1.5">
-                                                            <label className="text-sm font-medium text-[#08222C]">ความจุสูงสุด (คน)</label>
-                                                            <Input type="number" min={0} variant="bordered" value={currentCap} onChange={(e) => setEvacUpdates((prev) => ({ ...prev, [c.id]: { ...prev[c.id], capacity: e.target.value } }))} classNames={{ input: "font-['Noto_Sans_Thai'] text-lg font-medium text-[#08222C] !outline-none", inputWrapper: "border-[#08222C]/15 bg-white data-[focus=true]:border-[#1C6E8C] data-[focus-visible=true]:!outline-none data-[focus-visible=true]:!ring-0 data-[focus-visible=true]:!ring-offset-0 shadow-none" }} />
-                                                        </div>
-                                                        <div className="flex-1 flex flex-col gap-1.5">
-                                                            <label className="text-sm font-medium text-[#08222C]">เข้าพักปัจจุบัน (คน)</label>
-                                                            <Input type="number" min={0} variant="bordered" value={currentOcc} onChange={(e) => setEvacUpdates((prev) => ({ ...prev, [c.id]: { ...prev[c.id], current_occupancy: e.target.value } }))} classNames={{ input: "font-['Noto_Sans_Thai'] text-lg font-medium text-[#08222C] !outline-none", inputWrapper: "border-[#08222C]/15 bg-white data-[focus=true]:border-[#1C6E8C] data-[focus-visible=true]:!outline-none data-[focus-visible=true]:!ring-0 data-[focus-visible=true]:!ring-offset-0 shadow-none" }} />
-                                                        </div>
-                                                    </div>
-                                                    <Button isLoading={updatingEvac === c.id} onClick={() => handleUpdateEvac(c.id, dbOcc, dbCap)} className="bg-[#2FBF83] text-[#08222C] font-medium h-12 rounded-xl w-full">บันทึกข้อมูล</Button>
-                                                </div>
-                                                {isFull && <div className="text-xs text-red-500 font-medium bg-red-50 px-2.5 py-1.5 rounded-lg inline-block w-fit mt-1">⚠️ ขณะนี้ศูนย์อพยพเต็มความจุแล้ว!</div>}
-                                            </CardBody>
-                                        </Card>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    </Tab>
-
-                    <Tab key="parking" title={<div className="flex items-center gap-2"><Car size={16} />จุดฝากรถ</div>}>
-                        <div className="py-6">
-                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
-                                <p className="text-sm text-[#08222C]/50">อัปเดตจำนวนรถที่ฝากในแต่ละจุด เพื่อให้ประชาชนทราบสถานะว่าว่าง/เต็มแบบเรียลไทม์บนแผนที่</p>
-                                <LocationEditor type="parking" authHeaders={authHeaders} onSaved={loadParking} onUnauthorized={handleUnauthorized} showToast={showToast} />
-                            </div>
-                            <div className="grid md:grid-cols-2 gap-4">
-                                {loadingParking && <SkeletonList rows={3} />}
-                                {!loadingParking && parkingSpots.length === 0 && <EmptyState text="ยังไม่มีข้อมูลจุดฝากรถในระบบ" />}
-                                {parkingSpots.map((p) => {
-                                    const dbCap = Number(p.capacity) || 0;
-                                    const dbOcc = Number(p.current_occupancy) || 0;
-                                    const upd = parkingUpdates[p.id] || {};
-                                    const currentCap = upd.capacity !== undefined ? upd.capacity : dbCap;
-                                    const currentOcc = upd.current_occupancy !== undefined ? upd.current_occupancy : dbOcc;
-                                    const isFull = currentCap > 0 && currentOcc >= currentCap;
-
-                                    return (
-                                        <Card key={p.id} className="rounded-xl border border-[#08222C]/10 shadow-none">
-                                            <CardBody className="gap-4 p-5">
-                                                <div className="flex items-start justify-between gap-3">
-                                                    <h3 className="font-semibold text-[#08222C] text-[15px]">{p.name}</h3>
-                                                    <LocationEditor type="parking" center={p} authHeaders={authHeaders} onSaved={loadParking} onUnauthorized={handleUnauthorized} showToast={showToast} />
-                                                </div>
-                                                <div className="flex flex-col gap-3">
-                                                    <div className="flex gap-3">
-                                                        <div className="flex-1 flex flex-col gap-1.5">
-                                                            <label className="text-sm font-medium text-[#08222C]">ความจุสูงสุด (คัน)</label>
-                                                            <Input type="number" min={0} variant="bordered" value={currentCap} onChange={(e) => setParkingUpdates((prev) => ({ ...prev, [p.id]: { ...prev[p.id], capacity: e.target.value } }))} classNames={{ input: "font-['Noto_Sans_Thai'] text-lg font-medium text-[#08222C] !outline-none", inputWrapper: "border-[#08222C]/15 bg-white data-[focus=true]:border-[#1C6E8C] data-[focus-visible=true]:!outline-none data-[focus-visible=true]:!ring-0 data-[focus-visible=true]:!ring-offset-0 shadow-none" }} />
-                                                        </div>
-                                                        <div className="flex-1 flex flex-col gap-1.5">
-                                                            <label className="text-sm font-medium text-[#08222C]">ฝากปัจจุบัน (คัน)</label>
-                                                            <Input type="number" min={0} variant="bordered" value={currentOcc} onChange={(e) => setParkingUpdates((prev) => ({ ...prev, [p.id]: { ...prev[p.id], current_occupancy: e.target.value } }))} classNames={{ input: "font-['Noto_Sans_Thai'] text-lg font-medium text-[#08222C] !outline-none", inputWrapper: "border-[#08222C]/15 bg-white data-[focus=true]:border-[#1C6E8C] data-[focus-visible=true]:!outline-none data-[focus-visible=true]:!ring-0 data-[focus-visible=true]:!ring-offset-0 shadow-none" }} />
-                                                        </div>
-                                                    </div>
-                                                    <Button isLoading={updatingParking === p.id} onClick={() => handleUpdateParking(p.id, dbOcc, dbCap)} className="bg-[#2FBF83] text-[#08222C] font-medium h-12 rounded-xl w-full">บันทึกข้อมูล</Button>
-                                                </div>
-                                                {isFull && <div className="text-xs text-red-500 font-medium bg-red-50 px-2.5 py-1.5 rounded-lg inline-block w-fit mt-1">⚠️ ขณะนี้จุดฝากรถเต็มความจุแล้ว!</div>}
-                                            </CardBody>
-                                        </Card>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    </Tab>
-
-                    <Tab key="help" title={<div className="flex items-center gap-2"><LifeBuoy size={16} />ขอความช่วยเหลือ{helpStats.pending > 0 && <Chip size="sm" className="bg-[#FF6B4A]/15 text-[#FF6B4A] h-5 px-1.5">{helpStats.pending}</Chip>}</div>}>
-                        <AdminHelpTab authHeaders={authHeaders} onUnauthorized={handleUnauthorized} showToast={showToast} onChanged={loadHelp} />
-                    </Tab>
-
                     <Tab key="contact" title={<div className="flex items-center gap-2"><Mail size={16} />ข้อความจากผู้ใช้{pendingContactCount > 0 && <Chip size="sm" className="bg-[#FF6B4A]/15 text-[#FF6B4A] h-5 px-1.5">{pendingContactCount}</Chip>}</div>}>
                         <AdminContactTab messages={contactMessages} loading={loadingContact} authHeaders={authHeaders} onHandled={loadContact} onUnauthorized={handleUnauthorized} showToast={showToast} />
                     </Tab>
                 </Tabs>
             </div>
-
-            {/* Modal: เพิ่ม/แก้ไขหมวดคู่มือ */}
-            <Modal isOpen={guideModal.isOpen} onOpenChange={guideModal.onOpenChange} size="2xl" scrollBehavior="inside">
-                <ModalContent>
-                    {(onClose) => (
-                        <>
-                            <ModalHeader className="font-['Kanit'] font-semibold text-[#08222C]">{isNewTopic ? 'เพิ่มหมวดคู่มือใหม่' : `แก้ไขหมวด: ${guideForm.title}`}</ModalHeader>
-                            <ModalBody className="gap-4">
-                                <div className="grid md:grid-cols-2 gap-4">
-                                    {isNewTopic && (
-                                        <div className="flex flex-col gap-1.5">
-                                            <label className="text-sm font-medium text-[#08222C]">รหัสหมวด (id)</label>
-                                            <Input placeholder="เช่น evacuation" description="ใช้ตัวอักษรอังกฤษเล็กและขีดกลาง แก้ไขภายหลังไม่ได้" value={guideForm.id} onChange={(e) => setGuideForm((f) => ({ ...f, id: e.target.value.trim().toLowerCase() }))} variant="bordered" classNames={FIELD_CLASSNAMES} />
-                                        </div>
-                                    )}
-                                    <div className="flex flex-col gap-1.5">
-                                        <label className="text-sm font-medium text-[#08222C]">ชื่อหมวด</label>
-                                        <Input placeholder="เช่น ก่อนน้ําท่วม" value={guideForm.title} onChange={(e) => setGuideForm((f) => ({ ...f, title: e.target.value }))} variant="bordered" classNames={FIELD_CLASSNAMES} />
-                                    </div>
-                                    <div className={`flex flex-col gap-1.5 ${isNewTopic ? '' : 'md:col-span-1'}`}>
-                                        <label className="text-sm font-medium text-[#08222C]">คําอธิบายย่อย</label>
-                                        <Input placeholder="เช่น เตรียมของและวางแผนล่วงหน้า" value={guideForm.subtitle} onChange={(e) => setGuideForm((f) => ({ ...f, subtitle: e.target.value }))} variant="bordered" classNames={FIELD_CLASSNAMES} />
-                                    </div>
-                                    <div className="flex flex-col gap-1.5">
-                                        <label className="text-sm font-medium text-[#08222C]">ไอคอน</label>
-                                        <Select selectedKeys={[guideForm.icon]} onChange={(e) => setGuideForm((f) => ({ ...f, icon: e.target.value }))} variant="bordered" classNames={FIELD_CLASSNAMES} renderValue={() => (<div className="flex items-center gap-2"><GuideIcon name={guideForm.icon} size={15} />{GUIDE_ICON_LABELS[guideForm.icon] || guideForm.icon}</div>)}>
-                                            {GUIDE_ICON_OPTIONS.map((name) => (<SelectItem key={name} textValue={GUIDE_ICON_LABELS[name] || name}><div className="flex items-center gap-2"><GuideIcon name={name} size={15} />{GUIDE_ICON_LABELS[name] || name}</div></SelectItem>))}
-                                        </Select>
-                                    </div>
-                                </div>
-                                <div>
-                                    <p className="text-xs text-[#08222C]/50 mb-2">สีประจําหมวด</p>
-                                    <div className="flex items-center gap-2">
-                                        {COLOR_PRESETS.map((c) => (<button key={c} onClick={() => setGuideForm((f) => ({ ...f, color: c }))} className="w-7 h-7 rounded-full border-2 transition-transform" style={{ background: c, borderColor: guideForm.color === c ? '#08222C' : 'transparent', transform: guideForm.color === c ? 'scale(1.1)' : 'scale(1)' }} aria-label={c} />))}
-                                    </div>
-                                </div>
-                                <Divider />
-                                <div className="flex items-center justify-between">
-                                    <p className="text-sm font-medium text-[#08222C]">หัวข้อย่อย</p>
-                                    <Button size="sm" variant="flat" startContent={<Plus size={14} />} onClick={addSection} className="bg-[#08222C]/5 text-[#08222C]/70">เพิ่มหัวข้อย่อย</Button>
-                                </div>
-                                {guideForm.sections.map((s, idx) => (
-                                    <Card key={idx} className="rounded-xl border border-[#08222C]/10 shadow-none">
-                                        <CardBody className="gap-4">
-                                            <div className="flex items-start gap-2">
-                                                <div className="flex flex-col gap-1.5 flex-1">
-                                                    <label className="text-sm font-medium text-[#08222C]">หัวข้อย่อยที่ {idx + 1}</label>
-                                                    <Input placeholder="เช่น ของใช้จําเป็น" value={s.heading} onChange={(e) => updateSection(idx, { heading: e.target.value })} variant="bordered" classNames={FIELD_CLASSNAMES} className="w-full" />
-                                                </div>
-                                                {guideForm.sections.length > 1 && (<Button size="sm" variant="flat" isIconOnly onClick={() => removeSection(idx)} className="bg-red-50 text-red-500 mt-7" aria-label="ลบหัวข้อย่อย"><Trash2 size={14} /></Button>)}
-                                            </div>
-                                            <div className="flex flex-col gap-1.5">
-                                                <label className="text-sm font-medium text-[#08222C]">รายการ (1 บรรทัดต่อ 1 รายการ)</label>
-                                                <Textarea placeholder={'น้ําดื่มสํารอง คนละ 3 ลิตร/วัน\nไฟฉาย ถ่านไฟฉาย และพาวเวอร์แบงก์'} minRows={3} value={s.itemsText} onChange={(e) => updateSection(idx, { itemsText: e.target.value })} variant="bordered" classNames={FIELD_CLASSNAMES} />
-                                            </div>
-                                        </CardBody>
-                                    </Card>
-                                ))}
-                                {guideError && <div className="flex items-center gap-1.5 text-sm text-red-500"><AlertCircle size={14} />{guideError}</div>}
-                            </ModalBody>
-                            <ModalFooter>
-                                <Button variant="light" onClick={onClose} className="text-[#08222C]/60">ยกเลิก</Button>
-                                <Button onClick={handleSaveGuide} isLoading={savingGuide} className="bg-[#FF6B4A] text-[#08222C] font-medium rounded-xl">บันทึก</Button>
-                            </ModalFooter>
-                        </>
-                    )}
-                </ModalContent>
-            </Modal>
 
             {/* Modal: ยืนยันการลบ (ใช้ร่วมกัน) */}
             <Modal isOpen={confirmModal.isOpen} onOpenChange={confirmModal.onOpenChange} size="sm">

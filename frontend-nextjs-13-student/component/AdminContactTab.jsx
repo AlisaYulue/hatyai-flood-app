@@ -1,45 +1,17 @@
 import { useState } from 'react';
 import { Card, CardBody, Chip, Button, Textarea } from '@heroui/react';
-import { Send, MailCheck, Inbox } from 'lucide-react';
+import { Send, MailCheck, Inbox, Trash2 } from 'lucide-react';
 
 const STATUS_STYLE = {
     pending: 'bg-[#FF6B4A]/15 text-[#FF6B4A] border-[#FF6B4A]/30',
     replied: 'bg-[#2FBF83]/15 text-[#2FBF83] border-[#2FBF83]/30',
 };
 
-/**
- * ใช้งานใน admin.jsx:
- *
- * import AdminContactTab from '../component/AdminContactTab';
- * const [contactMessages, setContactMessages] = useState([]);
- * const [loadingContact, setLoadingContact] = useState(true);
- *
- * const loadContact = useCallback(async () => {
- *   if (!adminKey) return;
- *   setLoadingContact(true);
- *   try {
- *     const res = await fetch('/api/admin/contact?status=all', { headers: authHeaders() });
- *     const data = await res.json();
- *     setContactMessages(Array.isArray(data.messages) ? data.messages : []);
- *   } finally { setLoadingContact(false); }
- * }, [adminKey]);
- *
- * // เรียก loadContact() คู่กับ loadReports/loadAlerts/loadGuide ใน useEffect เดิม
- *
- * แล้วเพิ่ม <Tab key="contact" title="ข้อความจากผู้ใช้">
- *   <AdminContactTab
- *     messages={contactMessages}
- *     loading={loadingContact}
- *     authHeaders={authHeaders}
- *     onHandled={loadContact}
- *     onUnauthorized={handleUnauthorized}
- *     showToast={showToast}
- *   />
- * </Tab>
- */
 export default function AdminContactTab({ messages, loading, authHeaders, onHandled, onUnauthorized, showToast }) {
     const [replyDrafts, setReplyDrafts] = useState({});
     const [sendingId, setSendingId] = useState(null);
+    const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+    const [deletingId, setDeletingId] = useState(null);
 
     const setDraft = (id, text) => setReplyDrafts((d) => ({ ...d, [id]: text }));
 
@@ -65,6 +37,31 @@ export default function AdminContactTab({ messages, loading, authHeaders, onHand
             showToast?.(e.message, 'error');
         } finally {
             setSendingId(null);
+        }
+    };
+
+    // กดครั้งแรก = ขอยืนยัน, กดครั้งที่สอง = ลบจริง
+    const handleDelete = async (msg) => {
+        if (confirmDeleteId !== msg.id) return setConfirmDeleteId(msg.id);
+        setDeletingId(msg.id);
+        try {
+            const res = await fetch('/api/admin/contact', {
+                method: 'DELETE',
+                headers: authHeaders(),
+                body: JSON.stringify({ id: msg.id }),
+            });
+            if (res.status === 401) return onUnauthorized?.();
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                throw new Error(data.error || 'ลบไม่สำเร็จ');
+            }
+            await onHandled?.();
+            showToast?.('ลบข้อความแล้ว', 'muted');
+        } catch (e) {
+            showToast?.(e.message, 'error');
+        } finally {
+            setDeletingId(null);
+            setConfirmDeleteId(null);
         }
     };
 
@@ -95,7 +92,7 @@ export default function AdminContactTab({ messages, loading, authHeaders, onHand
                 <Card key={m.id} className="rounded-xl border border-[#08222C]/10 shadow-none">
                     <CardBody className="p-4 flex flex-col gap-3">
                         <div className="flex items-start justify-between gap-3">
-                            <div>
+                            <div className="min-w-0">
                                 <div className="flex items-center gap-2">
                                     <Chip size="sm" variant="bordered" className={STATUS_STYLE[m.status] || ''}>
                                         {m.status === 'replied' ? 'ตอบแล้ว' : 'รอตอบ'}
@@ -107,6 +104,17 @@ export default function AdminContactTab({ messages, loading, authHeaders, onHand
                                     {m.email} · {new Date(m.created_at).toLocaleString('th-TH')}
                                 </p>
                             </div>
+                            <Button
+                                size="sm"
+                                variant="flat"
+                                isLoading={deletingId === m.id}
+                                onPress={() => handleDelete(m)}
+                                onBlur={() => setConfirmDeleteId((id) => (id === m.id ? null : id))}
+                                startContent={deletingId !== m.id && <Trash2 size={14} />}
+                                className={`shrink-0 ${confirmDeleteId === m.id ? 'bg-red-500 text-white' : 'bg-red-50 text-red-500'}`}
+                            >
+                                {confirmDeleteId === m.id ? 'กดอีกครั้งเพื่อลบ' : 'ลบ'}
+                            </Button>
                         </div>
 
                         <p className="text-sm text-[#08222C]/75 whitespace-pre-wrap bg-[#08222C]/[0.03] rounded-lg p-3">
@@ -130,7 +138,6 @@ export default function AdminContactTab({ messages, loading, authHeaders, onHand
                                     onChange={(e) => setDraft(m.id, e.target.value)}
                                     variant="bordered"
                                     classNames={{
-                                        // เพิ่ม !outline-none และปรับ inputWrapper เพื่อปิดกรอบดำเวลาโฟกัส
                                         input: "font-['Noto_Sans_Thai'] leading-relaxed !outline-none",
                                         inputWrapper:
                                             "border-[#08222C]/15 data-[hover=true]:border-[#1C6E8C] group-data-[focus=true]:border-[#1C6E8C] group-data-[focus-visible=true]:!outline-none group-data-[focus-visible=true]:!ring-0 bg-white shadow-none"
